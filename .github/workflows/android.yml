@@ -1,0 +1,113 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - '*.gradle'
+      - 'gradlew*'
+      - 'scripts/**'
+      - 'docs/release-certificate.sha256'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - '*.gradle'
+      - 'gradlew*'
+      - 'scripts/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check public source
+        run: scripts/check-public-source.sh
+      - name: Static checks and unit tests
+        run: ./gradlew --no-daemon :app:lintDebug :app:testDebugUnitTest
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Match tag to application release
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          version="$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)"
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+      - name: Run Android instrumentation on the standard runner
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-lecture-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --name lecture_ci --package 'system-images;android-35;google_apis;x86_64' --force
+          emulator -avd lecture_ci -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]]; do sleep 5; done'
+          adb shell wm dismiss-keyguard
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          scripts/generate-test-fixtures.sh
+          ./gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Build and verify signed release
+        env:
+          LECTURE_KEYSTORE_B64: ${{ secrets.LECTURE_KEYSTORE_B64 }}
+          LECTURE_STORE_PASSWORD: ${{ secrets.LECTURE_STORE_PASSWORD }}
+          LECTURE_KEY_ALIAS: ${{ secrets.LECTURE_KEY_ALIAS }}
+          LECTURE_KEY_PASSWORD: ${{ secrets.LECTURE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$LECTURE_KEYSTORE_B64"
+          export LECTURE_KEYSTORE="$RUNNER_TEMP/lecture-release.p12"
+          trap 'rm -f "$LECTURE_KEYSTORE"' EXIT
+          printf '%s' "$LECTURE_KEYSTORE_B64" | base64 --decode > "$LECTURE_KEYSTORE"
+          unset LECTURE_KEYSTORE_B64
+          ./gradlew --no-daemon :app:assembleRelease
+          mkdir -p dist
+          apk="dist/lecture-video-compressor-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          scripts/verify-release.sh "$apk"
+          (cd dist && sha256sum ./*.apk > SHA256SUMS)
+      - name: Publish download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/SHA256SUMS \
+            --verify-tag --title "Lecture Compressor $GITHUB_REF_NAME" --generate-notes

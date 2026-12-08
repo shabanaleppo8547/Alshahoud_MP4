@@ -1,0 +1,19 @@
+Lecture Compressor includes code distributed under the Apache License, Version 2.0.
+
+AndroidX Media3, AndroidX support components, and Android core library desugaring
+Copyright The Android Open Source Project
+https://developer.android.com/jetpack/androidx/releases/media3
+https://github.com/google/desugar_jdk_libs
+
+Guava, FailureAccess, and Error Prone annotations
+Copyright Google LLC and contributors
+https://github.com/google/guava
+https://github.com/google/error-prone
+
+Kotlin standard library and JetBrains annotations
+Copyright JetBrains s.r.o. and Kotlin contributors
+https://github.com/JetBrains/kotlin
+https://github.com/JetBrains/java-annotations
+
+Full license texts are supplied with the APK. Android's platform encoders and
+decoders are part of the operating system.

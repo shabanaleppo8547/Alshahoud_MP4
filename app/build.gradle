@@ -1,0 +1,53 @@
+plugins { id 'com.android.application' }
+
+def signingVars = ['LECTURE_KEYSTORE', 'LECTURE_STORE_PASSWORD', 'LECTURE_KEY_ALIAS', 'LECTURE_KEY_PASSWORD']
+def releaseSigning = signingVars.every { System.getenv(it) }
+if (!releaseSigning && signingVars.any { System.getenv(it) }) {
+    throw new GradleException('Release signing requires all four LECTURE_* variables.')
+}
+
+android {
+    namespace 'org.lecturecompressor'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.lecturecompressor'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    if (releaseSigning) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('LECTURE_KEYSTORE'))
+                storePassword System.getenv('LECTURE_STORE_PASSWORD')
+                keyAlias System.getenv('LECTURE_KEY_ALIAS')
+                keyPassword System.getenv('LECTURE_KEY_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+
+    bundle.language.enableSplit = false
+
+    sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir("fixtures")
+
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    def media3 = '1.8.0'
+    implementation "androidx.media3:media3-transformer:$media3"
+    implementation "androidx.media3:media3-effect:$media3"
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}

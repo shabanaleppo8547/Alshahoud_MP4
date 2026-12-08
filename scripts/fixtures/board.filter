@@ -1,0 +1,10 @@
+drawgrid=w=48:h=48:t=1:c=0x99aaa3@0.20,
+drawbox=x=68:y=55:w=1770:h=980:t=4:c=0x708781,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='Lecture 07  ·  Waves and oscillations':fontsize=50:fontcolor=0x132f2e:x=132:y=123,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='Example 1. Find amplitude and phase.':fontsize=33:fontcolor=0x19352f:x=138:y=241,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='x(t) = A cos(ωt + φ)    |    v(t) = −Aω sin(ωt + φ)':fontsize=36:fontcolor=0x19352f:x=142:y=334,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='x₀ = 0.03125 m    A = 0.04321 m    ω = 4.708 rad/s    φ = 0.3827 rad':fontsize=22:fontcolor=0x293d3b:x=144:y=454,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='12.345  −678.901  234.567  890.123   ∂u/∂t = κ∇²u    (2x + y)² − 4xy':fontsize=19:fontcolor=0x455452:x=145:y=538,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='179812  614043  407658  908721  331570  002956   1/8 + 3/64 = 11/64':fontsize=15:fontcolor=0x475a57:x=146:y=607,
+drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='814366  647051  589373  702911  701549  923940   E = hf; F = mv²/r':fontsize=12:fontcolor=0x526460:x=146:y=675,
+drawbox=x=1750:y=80:w=48:h=48:t=fill:c=0xff3818:enable='lt(mod(t,2),0.12)'
