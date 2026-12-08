@@ -26,6 +26,58 @@ import static org.junit.Assert.*;
 public final class ExportDeviceTest {
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
+    @Test public void homeOpensInArabicLightAndEnglishDark() {
+        var preferences = UiLocale.preferences(app);
+        String oldLanguage = preferences.getString("language", "ar");
+        String oldTheme = preferences.getString("theme", "system");
+        try {
+            assertTrue(preferences.edit().putString("language", "ar").putString("theme", "light").commit());
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                scenario.onActivity(activity -> {
+                    assertTrue(UiLocale.arabic(activity));
+                    assertFalse(activity.style.dark);
+                    assertTrue(containsText(activity.getWindow().getDecorView(), "ضغط فيديو المحاضرة"));
+                });
+            }
+            assertTrue(preferences.edit().putString("language", "en").putString("theme", "dark").commit());
+            try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+                scenario.onActivity(activity -> {
+                    assertFalse(UiLocale.arabic(activity));
+                    assertTrue(activity.style.dark);
+                    assertTrue(containsText(activity.getWindow().getDecorView(), "Compress a lecture video"));
+                });
+            }
+        } finally {
+            preferences.edit().putString("language", oldLanguage).putString("theme", oldTheme).commit();
+        }
+    }
+
+    private static boolean containsText(android.view.View view, String expected) {
+        if (view instanceof android.widget.TextView text && expected.contentEquals(text.getText())) return true;
+        if (view instanceof android.view.ViewGroup parent) {
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                if (containsText(parent.getChildAt(i), expected)) return true;
+            }
+        }
+        return false;
+    }
+
+    @Test public void compressesAndDecodesAShortLecture() throws Exception {
+        File file = fixture("board-1080p-avc.mp4");
+        var source = VideoInspector.inspect(app, Uri.fromFile(file), false);
+        var options = new Planner.Options(Planner.Level.BALANCED, Planner.Mode.VIDEO,
+                Planner.Codec.H264, Planner.Speed.FAST, 480, 15, 320, 64,
+                100, 0, 0, 2000, 0, 0, "", "");
+        var plan = Planner.plan(source, options, false);
+        try (var engine = new MediaEngine(app)) {
+            File output = export(engine, file, source, options, plan, "short-lecture");
+            assertTrue(output.length() < source.bytes());
+            var verified = MediaEngine.verify(output, plan);
+            assertEquals(Planner.AVC, verified.mime());
+            assertTrue(verified.height() <= 480);
+        }
+    }
+
     @Test public void fivePresetExportsHavePlayableTracks() throws Exception {
         File file = fixture("board-1080p-avc.mp4");
         Planner.Source source = VideoInspector.inspect(app, Uri.fromFile(file), true);

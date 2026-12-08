@@ -197,19 +197,18 @@ public final class MainActivity extends Activity {
         root.setLayoutDirection(UiLocale.arabic(this) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 30) {
-            var controller = getWindow().getInsetsController();
-            if (controller != null) {
-                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(style.dark ? 0 : mask, mask);
-            }
-        } else {
+        if (Build.VERSION.SDK_INT < 30) {
             getWindow().getDecorView().setSystemUiVisibility(style.dark ? 0
                     : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
+                var controller = view.getWindowInsetsController();
+                if (controller != null) {
+                    int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(style.dark ? 0 : mask, mask);
+                }
                 var cutout = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 if (Build.VERSION.SDK_INT >= 35) {
                     root.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom);
