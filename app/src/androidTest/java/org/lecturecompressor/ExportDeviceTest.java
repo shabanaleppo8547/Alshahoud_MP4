@@ -24,6 +24,9 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @OptIn(markerClass = UnstableApi.class)
 public final class ExportDeviceTest {
+    private static final Planner.Options SHORT_LECTURE = new Planner.Options(
+            Planner.Level.BALANCED, Planner.Mode.VIDEO, Planner.Codec.H264, Planner.Speed.FAST,
+            480, 15, 320, 64, 100, 0, 0, 2000, 0, 0, "", "");
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
 
     @Test public void homeOpensInArabicLightAndEnglishDark() {
@@ -65,12 +68,9 @@ public final class ExportDeviceTest {
     @Test public void compressesAndDecodesAShortLecture() throws Exception {
         File file = fixture("board-1080p-avc.mp4");
         var source = VideoInspector.inspect(app, Uri.fromFile(file), false);
-        var options = new Planner.Options(Planner.Level.BALANCED, Planner.Mode.VIDEO,
-                Planner.Codec.H264, Planner.Speed.FAST, 480, 15, 320, 64,
-                100, 0, 0, 2000, 0, 0, "", "");
-        var plan = Planner.plan(source, options, false);
+        var plan = Planner.plan(source, SHORT_LECTURE, false);
         try (var engine = new MediaEngine(app)) {
-            File output = export(engine, file, source, options, plan, "short-lecture");
+            File output = export(engine, file, source, SHORT_LECTURE, plan, "short-lecture");
             assertTrue(output.length() < source.bytes());
             var verified = MediaEngine.verify(output, plan);
             assertEquals(Planner.AVC, verified.mime());
@@ -192,9 +192,8 @@ public final class ExportDeviceTest {
     @Test public void queueExportsLocalFilesAndAllowsCancellation() throws Exception {
         File input = fixture("board-1080p-avc.mp4");
         var source = VideoInspector.inspect(app, Uri.fromFile(input), false);
-        var options = Planner.Options.defaults().withLevel(Planner.Level.STRONG);
-        var first = QueueStore.Job.newJob(Uri.fromFile(input), source, options, false);
-        var second = QueueStore.Job.newJob(Uri.fromFile(input), source, options, false);
+        var first = QueueStore.Job.newJob(Uri.fromFile(input), source, SHORT_LECTURE, false);
+        var second = QueueStore.Job.newJob(Uri.fromFile(input), source, SHORT_LECTURE, false);
         var queued = ((LectureApplication) app).queue;
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
             queued.add(List.of(first, second));
@@ -219,6 +218,58 @@ public final class ExportDeviceTest {
                 if (result.output() != null) OutputFiles.delete(app, result.output().uri());
                 queued.forget(first.id());
                 queued.forget(second.id());
+            }
+        }
+    }
+
+    @Test public void writesAndPublishesAnOwnedMediaStoreFile() throws Exception {
+        File input = fixture("board-720p-vfr.mp4");
+        var source = VideoInspector.inspect(app, Uri.fromFile(input), false);
+        var job = QueueStore.Job.newJob(Uri.fromFile(input), source, Planner.Options.defaults(), true);
+        Uri destination = OutputFiles.create(app, job);
+        try {
+            OutputFiles.copy(app, input, destination, () -> {}, progress -> {});
+            assertFalse(OutputFiles.fingerprint(app, destination, true).isEmpty());
+            try (var file = app.getContentResolver().openFileDescriptor(destination, "r")) {
+                assertNotNull(file);
+                assertEquals(input.length(), file.getStatSize());
+            }
+            OutputFiles.publish(app, job, destination);
+            try (var result = app.getContentResolver().query(destination,
+                    new String[]{android.provider.MediaStore.MediaColumns.IS_PENDING}, null, null, null)) {
+                assertNotNull(result);
+                assertTrue(result.moveToFirst());
+                assertEquals(0, result.getInt(0));
+            }
+        } finally {
+            assertTrue(OutputFiles.delete(app, destination.toString()));
+        }
+    }
+
+    @Test public void cancelsAnActiveExportAndCleansUp() throws Exception {
+        File input = fixture("board-1080p-avc.mp4");
+        var source = VideoInspector.inspect(app, Uri.fromFile(input), false);
+        var job = QueueStore.Job.newJob(Uri.fromFile(input), source, Planner.Options.defaults(), false);
+        var queued = ((LectureApplication) app).queue;
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            queued.add(List.of(job));
+            scenario.onActivity(CompressionService::start);
+            try {
+                long deadline = SystemClock.elapsedRealtime() + 30_000;
+                var state = queued.find(job.id()).state();
+                while ((state == QueueStore.State.WAITING || state == QueueStore.State.PREPARING)
+                        && SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(60);
+                    state = queued.find(job.id()).state();
+                }
+                assertEquals(QueueStore.State.ENCODING, state);
+                scenario.onActivity(activity -> CompressionService.cancel(activity, job.id()));
+                var stopped = await(queued, job.id());
+                assertEquals(QueueStore.State.CANCELLED, stopped.state());
+                assertNull(stopped.output());
+                assertFalse(new File(OutputFiles.staging(app), job.id() + ".mp4").exists());
+            } finally {
+                queued.forget(job.id());
             }
         }
     }

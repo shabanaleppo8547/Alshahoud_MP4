@@ -256,7 +256,9 @@ public final class CompressionService extends Service {
             saving.percent(0);
             Uri destination = OutputFiles.create(this, job);
             pending = destination.toString();
-            pendingFingerprint = OutputFiles.fingerprint(this, destination, false);
+            // A MediaStore row can exist before its backing file is opened for writing.
+            pendingFingerprint = job.options().destination().isEmpty() ? ""
+                    : OutputFiles.fingerprint(this, destination, false);
             queue.recordPending(job.id(), pending, pendingFingerprint);
             OutputFiles.copy(this, staging, destination, () -> checkpoint(current, true), saving::percent);
             checkpoint(current, false);
