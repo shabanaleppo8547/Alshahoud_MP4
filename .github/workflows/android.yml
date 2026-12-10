@@ -22,6 +22,13 @@ on:
       - 'scripts/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
+    inputs:
+      signed_apk_blob:
+        description: Git blob ID of an APK that is already signed with the release key
+        type: string
+      signed_apk_sha256:
+        description: SHA-256 of that APK
+        type: string
 
 permissions:
   contents: read
@@ -111,3 +118,36 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.apk dist/SHA256SUMS \
             --verify-tag --title "Lecture Compressor $GITHUB_REF_NAME" --generate-notes
+
+  publish-signed-apk:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed_apk_blob != ''
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the signed APK and publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_APK_BLOB: ${{ inputs.signed_apk_blob }}
+          SIGNED_APK_SHA256: ${{ inputs.signed_apk_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED_APK_BLOB" =~ ^[0-9a-f]{40}$ && "$SIGNED_APK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          version="$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)"
+          tag="v$version"
+          [[ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" == true ]]
+          sdkmanager 'build-tools;35.0.0'
+          mkdir -p dist
+          apk="dist/lecture-video-compressor-$tag.apk"
+          gh api "repos/$GITHUB_REPOSITORY/git/blobs/$SIGNED_APK_BLOB" --jq '.content' | base64 --decode > "$apk"
+          printf '%s  %s\n' "$SIGNED_APK_SHA256" "$apk" | sha256sum --check
+          scripts/verify-release.sh "$apk"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          apk_version="$("$aapt" dump badging "$apk" | awk -F "'" '/^package:/{print $6}')"
+          [[ "$apk_version" == "$version" ]]
+          (cd dist && sha256sum ./*.apk > SHA256SUMS)
+          gh release upload "$tag" "$apk" dist/SHA256SUMS --clobber
+          gh release edit "$tag" --target "$GITHUB_SHA" --draft=false --latest
