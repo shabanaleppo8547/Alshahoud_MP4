@@ -191,33 +191,41 @@ public final class ExportDeviceTest {
 
     @Test public void queueExportsLocalFilesAndAllowsCancellation() throws Exception {
         File input = fixture("board-1080p-avc.mp4");
+        File otherInput = fixture("board-1080p-presets.mp4");
         var source = VideoInspector.inspect(app, Uri.fromFile(input), false);
+        var otherSource = VideoInspector.inspect(app, Uri.fromFile(otherInput), false);
         var first = QueueStore.Job.newJob(Uri.fromFile(input), source, SHORT_LECTURE, false);
-        var second = QueueStore.Job.newJob(Uri.fromFile(input), source, SHORT_LECTURE, false);
+        var secondOptions = SHORT_LECTURE.withLevel(Planner.Level.STRONG).withTrim(0, 900);
+        var second = QueueStore.Job.newJob(Uri.fromFile(otherInput), otherSource, secondOptions, false);
+        var skipped = QueueStore.Job.newJob(Uri.fromFile(input), source, SHORT_LECTURE, false);
         var queued = ((LectureApplication) app).queue;
         try (var scenario = ActivityScenario.launch(MainActivity.class)) {
-            queued.add(List.of(first, second));
+            queued.add(List.of(first, second, skipped));
             scenario.onActivity(CompressionService::start);
             long end = SystemClock.elapsedRealtime() + 9000;
             while (queued.find(first.id()).state() == QueueStore.State.WAITING
                     && SystemClock.elapsedRealtime() < end) SystemClock.sleep(100);
             try {
-                assertTrue(queued.cancelWaiting(second.id()));
+                assertTrue(queued.cancelWaiting(skipped.id()));
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
-                var finished = await(queued, first.id());
-                assertEquals(finished.problem().name(), QueueStore.State.COMPLETE, finished.state());
-                assertNotNull(finished.output());
-                var uri = Uri.parse(finished.output().uri());
-                try (var file = app.getContentResolver().openFileDescriptor(uri, "r")) {
-                    assertNotNull(file);
-                    assertEquals(finished.output().bytes(), file.getStatSize());
+                for (var job : List.of(first, second)) {
+                    var finished = await(queued, job.id());
+                    assertEquals(finished.problem().name(), QueueStore.State.COMPLETE, finished.state());
+                    assertNotNull(finished.output());
+                    var uri = Uri.parse(finished.output().uri());
+                    try (var file = app.getContentResolver().openFileDescriptor(uri, "r")) {
+                        assertNotNull(file);
+                        assertEquals(finished.output().bytes(), file.getStatSize());
+                    }
                 }
-                assertEquals(QueueStore.State.CANCELLED, queued.find(second.id()).state());
+                assertNotEquals(queued.find(first.id()).output().uri(), queued.find(second.id()).output().uri());
+                assertEquals(QueueStore.State.CANCELLED, queued.find(skipped.id()).state());
             } finally {
-                var result = queued.find(first.id());
-                if (result.output() != null) OutputFiles.delete(app, result.output().uri());
-                queued.forget(first.id());
-                queued.forget(second.id());
+                for (var job : List.of(first, second, skipped)) {
+                    var result = queued.find(job.id());
+                    if (result.output() != null) OutputFiles.delete(app, result.output().uri());
+                    queued.forget(job.id());
+                }
             }
         }
     }
