@@ -16,7 +16,6 @@ import androidx.media3.muxer.MuxerException;
 import androidx.media3.common.MediaItem;
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.AudioEncoderSettings;
 import androidx.media3.transformer.Composition;
@@ -218,7 +217,7 @@ final class MediaEngine implements AutoCloseable {
                     Presentation.LAYOUT_SCALE_TO_FIT));
         }
         if (plan.video() && job.source().fps() > 0 && plan.inputFps() - plan.fps() > 0.1f) {
-            effects.add(FrameDropEffect.createDefaultFrameDropEffect(plan.fps()));
+            effects.add(new FrameRateEffect(plan.fps()));
         }
         var clips = new ArrayList<EditedMediaItem>();
         if (plan.cutEndMs() > 0) {

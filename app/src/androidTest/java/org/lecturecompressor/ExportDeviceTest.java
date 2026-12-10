@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 @OptIn(markerClass = UnstableApi.class)
 public final class ExportDeviceTest {
-    private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();
 
     @Test public void homeOpensInArabicLightAndEnglishDark() {
         var preferences = UiLocale.preferences(app);
@@ -75,11 +75,12 @@ public final class ExportDeviceTest {
             var verified = MediaEngine.verify(output, plan);
             assertEquals(Planner.AVC, verified.mime());
             assertTrue(verified.height() <= 480);
+            assertEquals(15, VideoInspector.inspect(app, Uri.fromFile(output), false).fps(), 1f);
         }
     }
 
     @Test public void fivePresetExportsHavePlayableTracks() throws Exception {
-        File file = fixture("board-1080p-avc.mp4");
+        File file = fixture("board-1080p-presets.mp4");
         Planner.Source source = VideoInspector.inspect(app, Uri.fromFile(file), true);
         assertEquals(1920, source.width());
         assertEquals(1080, source.height());
@@ -118,7 +119,7 @@ public final class ExportDeviceTest {
             var audio = export(engine, shortAudio, source, sound, audioPlan, "voice");
             assertTrue(MediaEngine.verify(audio, audioPlan).durationMs() < 2500);
 
-            File geotag = fixture("board-geotag.mp4");
+            File geotag = fixture("board-geotag.mov");
             var tagged = VideoInspector.inspect(app, Uri.fromFile(geotag), false);
             assertNotNull(metadata(geotag, MediaMetadataRetriever.METADATA_KEY_LOCATION));
             var compact = Planner.Options.defaults();

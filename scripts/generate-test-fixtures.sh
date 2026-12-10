@@ -9,6 +9,8 @@ ffmpeg -v error -y -threads 2 -filter_threads 1 \
   -filter_script:v scripts/fixtures/board.filter -c:v libx264 -threads:v 2 -preset fast \
   -b:v 5M -minrate 5M -maxrate 5M -bufsize 5M -x264-params nal-hrd=cbr \
   -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart "$out/board-1080p-avc.mp4"
+ffmpeg -v error -y -i "$out/board-1080p-avc.mp4" -t 3 -c copy \
+  -movflags +faststart "$out/board-1080p-presets.mp4"
 ffmpeg -v error -y -display_rotation:v:0 90 -i "$out/board-1080p-avc.mp4" -t 2 -c copy \
   "$out/board-portrait-rotation.mp4"
 ffmpeg -v error -y -threads 2 -filter_threads 1 -i "$out/board-1080p-avc.mp4" -t 6 \
@@ -23,8 +25,8 @@ ffmpeg -v error -y -threads 2 -filter_threads 1 -i "$out/board-1080p-avc.mp4" -t
 ffmpeg -v error -y -i "$out/board-1080p-avc.mp4" -vn -t 2 -c:a copy "$out/short.m4a"
 ffmpeg -v error -y -i "$out/board-1080p-avc.mp4" -i "$out/short.m4a" \
   -map 0:v -map 1:a -c copy "$out/board-short-audio.mp4"
-ffmpeg -v error -y -i "$out/board-720p-vfr.mp4" -c copy -movflags use_metadata_tags \
-  -metadata location='+48.8566+002.3522/' -metadata location-eng='+48.8566+002.3522/' "$out/board-geotag.mp4"
+ffmpeg -v error -y -i "$out/board-720p-vfr.mp4" -c copy -movflags +faststart \
+  -metadata location='+48.8566+002.3522/' -f mov "$out/board-geotag.mov"
 rm "$out/short.m4a"
 ffmpeg -v error -y -threads 1 -filter_threads 1 \
   -f lavfi -i 'color=c=0xd4e1d9:s=320x180:r=1:d=3600' \
