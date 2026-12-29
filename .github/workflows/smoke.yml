@@ -28,6 +28,18 @@ jobs:
           echo "$(sed -n 's/^universal=//p' ci/release-smoke.txt)  app.apk" | sha256sum -c -
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app.apk |
             grep -i "$(cut -d' ' -f1 docs/release-certificate.sha256)"
+      - name: Check phone APK downloads, checksums and signing certificates
+        if: matrix.api == 29
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^tag=//p' ci/release-smoke.txt)"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          for abi in arm64-v8a armeabi-v7a; do
+            curl -fsSL -o "$abi.apk" "$base/lecture-compressor-${tag#v}-$abi.apk"
+            echo "$(sed -n "s/^$abi=//p" ci/release-smoke.txt)  $abi.apk" | sha256sum -c -
+            "$signer" verify --print-certs "$abi.apk" | grep -iF "$(cut -d' ' -f1 docs/release-certificate.sha256)"
+          done
       - name: Start the emulator
         run: ci/emulator.sh ${{ matrix.api }}
       - name: Install, run the bundled encoder and open the app
