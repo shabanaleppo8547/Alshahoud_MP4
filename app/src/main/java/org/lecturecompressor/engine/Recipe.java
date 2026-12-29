@@ -78,6 +78,8 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 } else {
                     params += ":aq-mode=3:aq-strength=0.9:deblock=-1,-1:ref=4:bframes=6:b-adapt=2";
                 }
+                // At 4K a shorter lookahead saves about half a gigabyte of the phone's memory.
+                if (!lossless && (long) width * height > 2560L * 1440) params += ":rc-lookahead=20";
                 if (threads > 0) params += ":threads=" + threads;
                 args.addAll(List.of("-x264-params", params));
             }
