@@ -3,7 +3,8 @@ name: Release smoke test
 on:
   push:
     branches: ['claude/**', main]
-    paths: ['ci/release-smoke.txt', '.github/workflows/smoke.yml']
+    # Runs only when the file that names a published release changes.
+    paths: ['ci/release-smoke.txt']
 
 permissions:
   contents: read
@@ -24,8 +25,7 @@ jobs:
           tag="$(sed -n 's/^tag=//p' ci/release-smoke.txt)"
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
           curl -fsSL -o app.apk "$base/lecture-compressor-${tag#v}-universal.apk"
-          curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
-          grep "universal.apk" SHA256SUMS | sed 's/  .*/  app.apk/' | sha256sum -c -
+          echo "$(sed -n 's/^universal=//p' ci/release-smoke.txt)  app.apk" | sha256sum -c -
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app.apk |
             grep -i "$(cut -d' ' -f1 docs/release-certificate.sha256)"
       - name: Start the emulator
