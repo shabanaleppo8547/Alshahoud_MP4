@@ -278,7 +278,11 @@ public final class Encoder {
         }
         // The source's picture can end slightly before its container says; allow a short tail.
         double tolerance = Math.max(2.0, expected * 0.002);
-        if (Math.abs(info.durationMs() / 1000.0 - expected) > tolerance) {
+        double actual = info.durationMs() / 1000.0;
+        // A recording's sound can end before its picture, so a sound-only result may be shorter.
+        boolean wrong = job.video() == null ? actual <= 0 || actual > expected + tolerance
+                : Math.abs(actual - expected) > tolerance;
+        if (wrong) {
             throw new IOException("Output lasts " + info.durationMs() / 1000.0 + " s, expected " + expected);
         }
         double length = info.durationMs() / 1000.0;
