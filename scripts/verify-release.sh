@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 apk="${1:?Usage: scripts/verify-release.sh path/to/app.apk}"
 android_sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-build_tools="${android_sdk:?Set ANDROID_HOME}/build-tools/35.0.0"
+build_tools="$(ls -d "${android_sdk:?Set ANDROID_HOME}"/build-tools/* | sort -V | tail -1)"
 verification="$("$build_tools/apksigner" verify --verbose --print-certs "$apk")"
 printf '%s\n' "$verification"
 expected="$(tr -d '[:space:]' < docs/release-certificate.sha256)"
@@ -17,8 +17,17 @@ if grep -Eq '(android.permission.INTERNET|android.permission.ACCESS_NETWORK_STAT
   printf '%s\n' "APK requests a network or broad-storage permission" >&2
   exit 1
 fi
-if unzip -Z1 "$apk" | grep -E '^lib/[^/]+/.+\.so$'; then
-  printf '%s\n' "Native libraries require separate ELF alignment and ABI verification" >&2
-  exit 1
-fi
+# Every processor folder carries the encoder and its launcher, aligned for 16 KB pages.
+libs="$(mktemp -d)"
+trap 'rm -rf "$libs"' EXIT
+unzip -q "$apk" 'lib/*' -d "$libs"
+for abi in "$libs"/lib/*/; do
+  for name in libffmpeg.so libspawn.so; do
+    test -f "$abi$name"
+    if readelf -lW "$abi$name" | awk '$1 == "LOAD" { print $NF }' | grep -qv '^0x4000$'; then
+      printf '%s\n' "$abi$name is not aligned to 16 KB pages" >&2
+      exit 1
+    fi
+  done
+done
 sha256sum "$apk"

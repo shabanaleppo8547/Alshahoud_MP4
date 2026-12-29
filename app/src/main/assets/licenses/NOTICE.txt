@@ -17,3 +17,20 @@ https://github.com/JetBrains/java-annotations
 
 Full license texts are supplied with the APK. Android's platform encoders and
 decoders are part of the operating system.
+
+IBM Plex Sans Arabic (Regular and SemiBold)
+Copyright 2017 IBM Corp. with Reserved Font Name "Plex"
+SIL Open Font License, Version 1.1
+https://github.com/IBM/plex
+
+Video engine (libffmpeg.so), built from source by native/build-ffmpeg.sh in
+https://github.com/shabanaleppo8547/Alshahoud_MP4 . Because it links x264 and x265, this
+program is distributed under the GNU General Public License version 2 or later (GPL-2.0.txt).
+Source archives and their checksums are listed in that script.
+
+FFmpeg 8.1.2, Copyright the FFmpeg developers, https://ffmpeg.org
+x264, Copyright x264 project, https://www.videolan.org/developers/x264.html
+x265 4.1, Copyright MulticoreWare Inc. and contributors, https://www.videolan.org/developers/x265.html
+SVT-AV1 4.3.0, Copyright Alliance for Open Media and contributors (BSD-3-Clause and AOM patent
+license), https://gitlab.com/AOMediaCodec/SVT-AV1
+dav1d 1.5.3, Copyright VideoLAN and dav1d authors (BSD-2-Clause), https://code.videolan.org/videolan/dav1d
