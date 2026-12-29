@@ -10,8 +10,11 @@ sdk="${ANDROID_HOME:?}"
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PATH"
 image="system-images;android-$api;google_apis;x86_64"
 sdkmanager "emulator" "platform-tools" "$image" >/dev/null
+# Newer runner images keep virtual devices under XDG_CONFIG_HOME unless told otherwise.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --name lecture --package "$image" --device pixel_6 --force
-config="$HOME/.android/avd/lecture.avd/config.ini"
+config="$ANDROID_AVD_HOME/lecture.avd/config.ini"
 printf 'hw.ramSize=4096\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >>"$config"
 nohup emulator -avd lecture -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
   -gpu swiftshader_indirect >"${RUNNER_TEMP:-/tmp}/emulator.log" 2>&1 &
