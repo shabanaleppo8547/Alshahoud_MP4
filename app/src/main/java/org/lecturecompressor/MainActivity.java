@@ -97,6 +97,7 @@ public final class MainActivity extends Activity {
         root = tabScreen(tab);
         if (getLastNonConfigurationInstance() instanceof Retained kept) {
             session = kept.session();
+            if (session != null) listen(session);
             if (kept.preparing()) stack.addLast(new SetupScreen(this));
             if (kept.settings()) stack.addLast(new SettingsScreen(this));
         }
@@ -399,9 +400,16 @@ public final class MainActivity extends Activity {
     private void prepare(List<Uri> uris, Session next, JobSpec trim) {
         clearStack();
         session = next;
+        listen(next);
         next.loading = uris.size();
         push(new SetupScreen(this));
         for (var uri : uris) disk.execute(() -> read(uri, next, trim));
+    }
+
+    private void listen(Session target) {
+        target.changed = () -> {
+            if (visible instanceof SetupScreen page && session == target) page.changed();
+        };
     }
 
     private void read(Uri uri, Session target, JobSpec trim) {
@@ -422,7 +430,7 @@ public final class MainActivity extends Activity {
             target.loading--;
             if (ready == null) target.rejected.add(name);
             else target.drafts.add(ready);
-            if (visible instanceof SetupScreen page && session == target) page.changed();
+            target.changed.run();
         });
     }
 

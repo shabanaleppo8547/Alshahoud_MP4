@@ -20,9 +20,11 @@ record FramePair(File original, File result) {
         if (!folder.mkdirs()) throw new IOException("Compare folder unavailable");
         var out = job.output();
         var pair = new FramePair(new File(folder, "original.png"), new File(folder, "result.png"));
-        frame(context, Uri.parse(job.input()), Session.originalTime(job.source(), job.spec(), outputMs), out,
+        // No frame starts in the last instant of a file.
+        long at = Math.max(0, Math.min(outputMs, out.durationMs() - 500));
+        frame(context, Uri.parse(job.input()), Session.originalTime(job.source(), job.spec(), at), out,
                 pair.original, control);
-        frame(context, Uri.parse(out.uri()), outputMs, out, pair.result, control);
+        frame(context, Uri.parse(out.uri()), at, out, pair.result, control);
         return pair;
     }
 

@@ -60,7 +60,13 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
         int key = (int) Math.max(30, Math.round(rate * keySeconds));
         int minKey = (int) Math.max(1, Math.round(rate));
         args.addAll(List.of("-c:v", codec.encoder, "-preset", preset));
-        if (kbps > 0) args.addAll(List.of("-b:v", kbps + "k"));
+        // Frames kept with their own times: x265 and SVT-AV1 budget bits by the base rate, which
+        // would leave a variable-rate video far below the asked size.
+        boolean uneven = fps <= 0 && source.fps() > 0 && source.baseRate() > source.fps() * 1.02;
+        if (kbps > 0) {
+            double scale = codec == Codec.AV1 && uneven ? Math.min(8, source.baseRate() / source.fps()) : 1;
+            args.addAll(List.of("-b:v", Math.round(kbps * scale) + "k"));
+        }
         else if (!lossless) args.addAll(List.of("-crf", Integer.toString(crf)));
         switch (codec) {
             case H264 -> {
@@ -81,6 +87,7 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 if (lossless) params += ":lossless=1";
                 else params += ":aq-mode=3:no-sao=1:strong-intra-smoothing=0:deblock=-1,-1:ref=4:bframes=6";
                 if (threads > 0) params += ":pools=" + threads;
+                if (kbps > 0 && uneven) params += ":fps=" + Frames.seconds(source.fps());
                 args.addAll(List.of("-x265-params", params, "-tag:v", "hvc1"));
             }
             case AV1 -> {

@@ -176,7 +176,25 @@ final class OutputFiles {
         }
     }
 
+    /**
+     * Identifies a file this app created, so that nothing else is ever deleted. Files in a chosen
+     * folder are known by name (and size and date once finished), because device and inode numbers
+     * of removable storage change after a restart.
+     */
     static String fingerprint(Context context, Uri uri, boolean version) throws IOException {
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            String[] columns = {DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+            try (Cursor row = context.getContentResolver().query(uri, columns, null, null, null)) {
+                if (row == null || !row.moveToFirst() || row.getString(0) == null) {
+                    throw new IOException("File identity unavailable");
+                }
+                return version ? row.getString(0) + "/" + row.getLong(1) + "/" + row.getLong(2)
+                        : row.getString(0);
+            } catch (RuntimeException error) {
+                throw new IOException("File identity unavailable", error);
+            }
+        }
         try (var fd = context.getContentResolver().openFileDescriptor(uri, "r")) {
             if (fd == null) throw new IOException("File identity unavailable");
             var stat = Os.fstat(fd.getFileDescriptor());
@@ -195,11 +213,24 @@ final class OutputFiles {
             try {
                 if (!fingerprint.equals(fingerprint(context, uri, version))) return false;
             } catch (IOException | RuntimeException error) {
-                // An ejected drive can make an existing document look temporarily absent.
-                return false;
+                // Gone already if its folder still answers; an ejected drive does not.
+                return folderReadable(context, uri);
             }
         }
         return delete(context, raw);
+    }
+
+    private static boolean folderReadable(Context context, Uri document) {
+        try {
+            Uri folder = DocumentsContract.buildDocumentUriUsingTree(document,
+                    DocumentsContract.getTreeDocumentId(document));
+            try (Cursor row = context.getContentResolver().query(folder,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
+                return row != null && row.moveToFirst();
+            }
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     static void publish(Context context, QueueStore.Job job, Uri uri) throws IOException {

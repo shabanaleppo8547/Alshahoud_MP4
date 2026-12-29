@@ -80,6 +80,9 @@ public final class Encoder {
         var videoList = new ArrayList<String>();
         long frames = 0;
         if (job.video() != null) {
+            var files = new ArrayList<File>();
+            var lengths = new ArrayList<Double>();
+            double pictureless = 0;
             double done = 0;
             int index = 0;
             for (var chunk : chunks(job)) {
@@ -91,12 +94,28 @@ public final class Encoder {
                     encodeChunk(job.video(), chunk, file, count,
                             position -> progress.accept(0.97 * (before + position) / total));
                 }
-                frames += readLong(count);
+                long held = readLong(count);
+                frames += held;
                 done += chunk.length();
                 progress.accept(0.97 * done / total);
+                // The sound can outlast the picture: such a stretch holds the neighbouring frame.
+                if (held > 0) {
+                    files.add(file);
+                    lengths.add(chunk.length());
+                } else if (files.isEmpty()) {
+                    pictureless += chunk.length();
+                } else {
+                    lengths.set(lengths.size() - 1, lengths.get(lengths.size() - 1) + chunk.length());
+                }
+            }
+            if (files.isEmpty()) throw new IOException("Encoder produced no frames");
+            for (int i = 0; i < files.size(); i++) {
                 // The duration directive places the next chunk exactly, whatever this one holds.
-                videoList.add("file '" + escape(file) + "'\ninpoint " + LEAD + "\nduration "
-                        + Frames.seconds(chunk.length()) + "\n");
+                // An earlier in-point delays the first picture past a silent-picture start.
+                double lead = i == 0 ? LEAD - pictureless : LEAD;
+                double length = i == 0 ? lengths.get(i) + pictureless : lengths.get(i);
+                videoList.add("file '" + escape(files.get(i)) + "'\ninpoint " + Frames.seconds(lead)
+                        + "\nduration " + Frames.seconds(length) + "\n");
             }
         }
         boolean sound = job.keepAudio() && !source.audio().isEmpty();
@@ -138,7 +157,19 @@ public final class Encoder {
             }
         }
         args.addAll(List.of("-map", "0:v:0", "-an", "-sn", "-dn"));
-        args.addAll(recipe.videoArgs(source, threads));
+        var encoding = new ArrayList<>(recipe.videoArgs(source, threads));
+        if (indexed) {
+            // Before a late-starting picture, input seeking hands out that picture's first
+            // seconds; trimming by time keeps each frame in exactly one chunk.
+            double begin = source.startSeconds() + chunk.from();
+            String trim = "trim=start=" + Frames.seconds(begin);
+            if (chunk.from() + chunk.length() < source.durationMs() / 1000.0 - 0.05) {
+                trim += ":end=" + Frames.seconds(begin + chunk.length());
+            }
+            int filter = encoding.indexOf("-vf") + 1;
+            encoding.set(filter, trim + "," + encoding.get(filter));
+        }
+        args.addAll(encoding);
         args.addAll(List.of("-fps_mode", "passthrough", "-enc_time_base:v", "1/90000",
                 "-avoid_negative_ts", "disabled", "-output_ts_offset", Frames.seconds(offset),
                 "-f", "matroska"));
@@ -164,7 +195,6 @@ public final class Encoder {
         }
         args.add(partial.getPath());
         ffmpeg.lines(args, control, watch);
-        if (frames[0] <= 0) throw new IOException("Encoder produced no frames");
         writeText(count, Long.toString(frames[0]));
         if (!partial.renameTo(file)) throw new IOException("Could not keep the finished chunk");
     }

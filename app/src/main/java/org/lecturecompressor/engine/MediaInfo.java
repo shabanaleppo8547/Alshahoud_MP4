@@ -6,10 +6,14 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** What ffmpeg reports about a file. Width and height are display dimensions (after rotation). */
+/**
+ * What ffmpeg reports about a file. Width and height are display dimensions (after rotation).
+ * {@code fps} is the average frame rate; {@code baseRate} is the rate ffmpeg hands to encoders,
+ * which is higher for variable-rate recordings.
+ */
 public record MediaInfo(String container, long durationMs, double startSeconds, long totalBps,
                         String videoCodec, String pixelFormat, String colorInfo, int width,
-                        int height, double fps, long videoBps, int rotation,
+                        int height, double fps, double baseRate, long videoBps, int rotation,
                         List<Audio> audio, int videoTracks) {
 
     public record Audio(String codec, int sampleRate, int channels, String layout, long bps) {}
@@ -71,6 +75,7 @@ public record MediaInfo(String container, long durationMs, double startSeconds, 
         int width = 0;
         int height = 0;
         double fps = 0;
+        double baseRate = 0;
         long videoBps = 0;
         int rotation = 0;
         int videoTracks = 0;
@@ -125,6 +130,7 @@ public record MediaInfo(String container, long durationMs, double startSeconds, 
                         else tbr = Double.parseDouble(rate.group(1));
                     }
                     if (fps <= 0) fps = tbr;
+                    baseRate = tbr > 0 ? tbr : fps;
                     Matcher bits = KBPS.matcher(rest);
                     if (bits.find()) videoBps = Long.parseLong(bits.group(1)) * 1000;
                 } else {
@@ -159,7 +165,7 @@ public record MediaInfo(String container, long durationMs, double startSeconds, 
             videoBps = Math.max(0, total - sound);
         }
         return new MediaInfo(container, duration, start, total, codec, pixel, color, width, height, fps,
-                videoBps, rotation, List.copyOf(audio), videoTracks);
+                baseRate, videoBps, rotation, List.copyOf(audio), videoTracks);
     }
 
     /** Splits on commas that are not inside parentheses. */

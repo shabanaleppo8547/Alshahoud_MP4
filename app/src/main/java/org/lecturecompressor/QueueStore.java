@@ -165,6 +165,24 @@ final class QueueStore {
         throw new IOException("Job is missing");
     }
 
+    /**
+     * Like {@link #update}, but when the disk is too full to save, the change still counts for this
+     * run of the app: a failed job must never look as if it were still working.
+     */
+    synchronized void updateOrKeep(String id, Change change) {
+        try {
+            update(id, change);
+        } catch (IOException error) {
+            Log.e("LectureQueue", "Keeping an unsaved change", error);
+            List<Job> next = new ArrayList<>(jobs);
+            for (int i = 0; i < next.size(); i++) {
+                if (next.get(i).id().equals(id)) next.set(i, change.apply(next.get(i)));
+            }
+            jobs = List.copyOf(next);
+            revision++;
+        }
+    }
+
     /** Takes a waiting job for processing; false when it was cancelled meanwhile. */
     synchronized boolean claim(String id) throws IOException {
         Job job = find(id);
@@ -193,7 +211,7 @@ final class QueueStore {
 
     synchronized void forget(String id) throws IOException {
         Job job = find(id);
-        if (job == null || job.state().pending() || !job.pendingUri().isEmpty()) return;
+        if (job == null || job.state().pending()) return;
         List<Job> next = new ArrayList<>(jobs);
         next.remove(job);
         commit(next);

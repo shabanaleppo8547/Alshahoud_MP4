@@ -1,42 +1,44 @@
-# ضغط المحاضرات | Lecture Compressor
+# ضغط المحاضرات | Lecture Compressor 2.0
 
-تطبيق Android مجاني لضغط فيديوهات الشرح على الجهاز. يبدأ بالمستوى المتوازن الموصى به، ويعرض تقدير الحجم والدقة قبل البدء. واجهته عربية افتراضياً مع الإنجليزية والوضعين النهاري والليلي.
+تطبيق Android مجاني لضغط فيديوهات الشرح على الهاتف نفسه، دون إنترنت ودون إعلانات أو علامة مائية. يقلل الحجم قدر الإمكان مع بقاء الكتابة والمعادلات واضحة، ويترك الصوت الأصلي كما هو متى أمكن. الواجهة عربية وإنجليزية، نهارية وليلية.
 
-## الاستخدام
+## الأوضاع
 
-1. افتح **ضغط فيديو المحاضرة** أو اختر دفعة. اختر الفيديوهات من متصفح ملفات Android.
-2. راجع التقدير واختر مستوى الضغط. من **الإعدادات المتقدمة** تستطيع القص وتحديد الحجم أو معدل البت وتغيير الدقة والترميز والصوت ومكان الحفظ.
-3. ابدأ الضغط. تظهر المرحلة والتقدم في التطبيق، وفي إشعار النظام إذا أُتيح إذن الإشعارات.
-4. افتح **السجل** لمعاينة النسختين ومشاهدة الحجم الفعلي ومشاركة الناتج. الحفظ الافتراضي في `Movies/Lecture Compressor` للفيديو و`Music/Lecture Compressor` للصوت.
+| الوضع | ماذا يفعل |
+|---|---|
+| المحاضرة الذكي (الافتراضي) | يحلل الفيديو ويجرب إعدادات على مقاطع منه، ثم يختار أصغر حجم يحافظ على وضوح الكتابة. |
+| أقصى ضغط | يجرب أكثر ويستغرق وقتاً أطول. |
+| سريع | مرمّز الهاتف العتادي، أسرع وأقل كفاءة. |
+| دون فقد | لا يغير أي بكسل بعد فك الترميز، والناتج قد يكون أكبر من الأصل المضغوط. |
+| حجم مستهدف | يقترب من حجم تحدده. النتيجة تقريبية. |
+| احترافي | تختار المرمّز والإعداد وCRF والدقة والإطارات. |
 
-يدعم Android 10 فأحدث. الناتج MP4 باستخدام H.264 أو H.265 مع AAC، أو M4A للصوت. توافق H.265 وHDR ومدخلات 4K مرتبط بقدرات الجهاز. يقبل هذا الإصدار مسار صورة واحداً ومسار صوت واحداً على الأكثر. لا يتطلب اتصالاً أو حساباً، ولا يطلب صلاحية الإنترنت.
+وفيه أيضاً: تجهيز عدة جودات دفعة واحدة (FHD+ و1080p و720p و480p و360p)، ومعاينة قبل وبعد مع التكبير، وقص، ودفعات، وإيقاف مؤقت واستئناف.
 
-## بناء المشروع
+**FHD+** هنا: الدقة الأصلية للفيديو حتى 1440 بكسلاً للضلع القصير، بحد جودة أعلى. التطبيق لا يكبّر الفيديو.
 
-استخدم JDK 17 أو 21 وAndroid SDK ‏35 وأدوات البناء ‏35.0.0. يشغّل Gradle Wrapper الإصدار المثبّت ويتحقق من بصمته.
+يدعم Android 10 فأحدث. لا يطلب صلاحية الإنترنت. لا يعدّل الملف الأصلي ولا يحذفه.
+
+## البناء
 
 ```sh
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+native/build-ffmpeg.sh          # يبني FFmpeg وx264 وx265 وSVT-AV1 وdav1d من المصدر (Linux)
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-لاختبار الترميز على محاكي أو هاتف موصول، ثبّت FFmpeg وخط DejaVu Sans على جهاز البناء.
+يحتاج JDK 17 وAndroid SDK 36. خطوة المحرك تنزّل NDK r28c وتستغرق وقتاً.
 
-```sh
-scripts/generate-test-fixtures.sh
-./gradlew :app:connectedDebugAndroidTest
-```
+لتجربة المحرك نفسه على الحاسوب: `app/src/test/java/org/lecturecompressor/engine/EngineCli.java`.
 
-- [إدارة التوقيع والإصدارات](docs/RELEASE.md)
-- [مكوّنات التطبيق والرخص](docs/LICENSES.md)
+## المستندات
+
+- [هندسة المحرك](docs/ENGINEERING.md)
 - [الاختبارات وحدود التحقق](docs/TESTING.md)
+- [التوقيع والإصدار](docs/RELEASE.md)
+- [المكوّنات والرخص](docs/LICENSES.md)
 
-## بنية المشروع
-
-- `VideoInspector` و`Planner` يقرآن خصائص الملف ويحسبان إعدادات الضغط المتناسبة معه.
-- `MediaEngine` يدير التصدير المحلي عبر AndroidX Media3 وMediaCodec.
-- `CompressionService` وخزن الطابور يديران المهام المتسلسلة، والإلغاء، والتحقق من الناتج، والاسترداد بعد الانقطاع.
-- `MainActivity` و`ExportForm` يقدّمان المعاينة والإعدادات والسجل. توجد النصوص العربية والإنجليزية في موارد Android.
+التطبيق موزع برخصة GPL لأنه يتضمن x264 وx265.
 
 ## English
 
-Offline Android lecture-video compressor with Arabic and English interfaces. It uses Android MediaCodec through AndroidX Media3, exports MP4 or AAC/M4A, and processes one queued video at a time. Java 17 and Android SDK 35 are required to build. See the release and test documents for signing and device coverage.
+Offline Android lecture-video compressor (Android 10+), Arabic and English. Version 2 ships its own FFmpeg with x264, x265 and SVT-AV1, picks settings by trial-encoding the video, and copies the original audio. Distributed under the GPL because it bundles x264 and x265.

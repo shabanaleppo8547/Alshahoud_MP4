@@ -71,7 +71,27 @@ public final class CompressionService extends Service {
         final String id;
         final Control control = new Control();
         volatile boolean cancelRequested;
+        /** False while the phone's own encoder runs, which cannot be frozen. */
+        volatile boolean holdable = true;
+        PowerManager.WakeLock wake;
         Running(String id) { this.id = id; }
+
+        /**
+         * The processor may sleep while the user or a low battery holds the job. Heat holds keep
+         * it awake so that the job notices when the phone has cooled.
+         */
+        synchronized void syncWake() {
+            if (wake == null) return;
+            var holds = control.holds();
+            boolean idle = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.BATTERY);
+            if (idle && wake.isHeld()) wake.release();
+            else if (!idle && !wake.isHeld()) wake.acquire(12 * 60 * 60 * 1000L);
+        }
+
+        synchronized void releaseWake() {
+            if (wake != null && wake.isHeld()) wake.release();
+            wake = null;
+        }
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -109,7 +129,9 @@ public final class CompressionService extends Service {
     /** Pausing keeps the encoder alive but frozen; nothing is lost. */
     static void pause(boolean paused) {
         var current = running;
-        if (current != null) current.control.hold(Control.Hold.USER, paused);
+        if (current == null || paused && !current.holdable) return;
+        current.control.hold(Control.Hold.USER, paused);
+        current.syncWake();
     }
 
     /** Why the running job is waiting: empty when it is not. */
@@ -181,7 +203,7 @@ public final class CompressionService extends Service {
 
     private void applyThermal(int status) {
         var current = running;
-        if (current == null) return;
+        if (current == null || !current.holdable) return;
         if (status >= PowerManager.THERMAL_STATUS_SEVERE) current.control.hold(Control.Hold.HEAT, true);
         else if (status <= PowerManager.THERMAL_STATUS_MODERATE) current.control.hold(Control.Hold.HEAT, false);
     }
@@ -189,7 +211,7 @@ public final class CompressionService extends Service {
     /** Below 10% and not charging, the job waits instead of draining the phone. */
     private void applyBattery() {
         var current = running;
-        if (current == null) return;
+        if (current == null || !current.holdable) return;
         var status = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (status == null) return;
         int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -206,7 +228,10 @@ public final class CompressionService extends Service {
             applyBattery();
             applyThermal(power.getCurrentThermalStatus());
             var current = running;
-            if (current != null && !current.control.holds().isEmpty()) refreshNotification();
+            if (current != null) {
+                current.syncWake();
+                if (!current.control.holds().isEmpty()) refreshNotification();
+            }
             main.postDelayed(this, 15_000);
         }
     };
@@ -237,6 +262,9 @@ public final class CompressionService extends Service {
             return START_NOT_STICKY;
         }
         if (stopping) {
+            // A started foreground service must show itself before it may stop.
+            goForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -275,6 +303,8 @@ public final class CompressionService extends Service {
             }
             Job job;
             while (!stopping && (job = queue.firstWaiting()) != null) {
+                // A service stopped a moment ago may still be winding its job down.
+                while (running != null && !stopping) SystemClock.sleep(200);
                 if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL) break;
                 process(job);
             }
@@ -316,10 +346,10 @@ public final class CompressionService extends Service {
         Problem failure;
         boolean saved = false;
         boolean keepWork = false;
-        var wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LectureCompressor:export");
-        wake.setReferenceCounted(false);
+        current.wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LectureCompressor:export");
+        current.wake.setReferenceCounted(false);
         try {
-            wake.acquire(12 * 60 * 60 * 1000L);
+            current.syncWake();
             applyThermal(power.getCurrentThermalStatus());
             applyBattery();
             current.control.check();
@@ -327,9 +357,9 @@ public final class CompressionService extends Service {
 
             Job job = queue.find(id);
             if (!job.pendingUri().isEmpty()) {
-                stage = Problem.SAVE;
+                // A leftover that cannot be identified stays where it is; a new file gets a new name.
                 if (!OutputFiles.deleteOwned(this, job.pendingUri(), job.pendingFingerprint(), false)) {
-                    throw new IOException("Prior output needs cleanup");
+                    Log.w("LectureExport", "Leaving an unidentified partial file in place");
                 }
                 job = queue.update(id, old -> old.withPending("", ""));
             }
@@ -466,20 +496,32 @@ public final class CompressionService extends Service {
             end(current, id, current.cancelRequested ? State.CANCELLED : State.FAILED,
                     current.cancelRequested ? Problem.NONE : failure);
         } finally {
-            if (wake.isHeld()) wake.release();
+            current.releaseWake();
             if (staging.exists() && !staging.delete()) Log.w("LectureExport", "Could not delete staged export");
             if (!keepWork || saved) OutputFiles.deleteTree(work);
-            queue.clearProgress();
-            running = null;
+            synchronized (RECOVERY_LOCK) {
+                if (running == current) {
+                    queue.clearProgress();
+                    running = null;
+                }
+            }
         }
     }
 
     /** Records an unsuccessful end and removes the partly written destination file. */
-    private void end(Running current, String id, State state, Problem problem) throws IOException {
+    private void end(Running current, String id, State state, Problem problem) {
         var job = queue.find(id);
         if (job == null) return;
+        // Free the space the failed attempt took before saving the queue needs some of it.
+        File staged = new File(OutputFiles.staging(this), id + ".mp4");
+        if (staged.exists() && !staged.delete()) Log.w("LectureExport", "Could not delete staged export");
+        File[] partial = OutputFiles.work(this, id).listFiles((folder, name) -> name.endsWith(".part"));
+        if (partial != null) {
+            for (File file : partial) OutputFiles.deleteTree(file);
+        }
+        OutputFiles.deleteTree(new File(OutputFiles.work(this, id), "trials"));
         boolean removed = OutputFiles.deleteOwned(this, job.pendingUri(), job.pendingFingerprint(), false);
-        queue.update(id, old -> {
+        queue.updateOrKeep(id, old -> {
             var next = old.with(state, problem).withOutput(null);
             return removed ? next.withPending("", "") : next;
         });
@@ -507,6 +549,9 @@ public final class CompressionService extends Service {
     private void hardware(Job job, MediaInfo info, List<double[]> ranges, File staging, Running current,
                           Meter meter) throws IOException, ExportException {
         var request = Requests.hardware(this, job, info, ranges);
+        current.holdable = false;
+        for (var hold : Control.Hold.values()) current.control.hold(hold, false);
+        current.syncWake();
         try {
             HardwareExport.run(this, request, staging, current.control, percent -> meter.accept(percent / 100.0));
         } catch (ExportException error) {

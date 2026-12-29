@@ -14,6 +14,8 @@ final class Session {
     final Estimator estimator;
     /** Videos still being read. */
     int loading;
+    /** Redraws the current setup page; replaced when the activity is recreated. */
+    Runnable changed = () -> {};
     /** Names of picked files that could not be used. */
     final List<String> rejected = new ArrayList<>();
     /** Queue entry whose settings are being changed, or empty. */

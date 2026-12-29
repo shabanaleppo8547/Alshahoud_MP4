@@ -86,7 +86,14 @@ final class ComparePanel extends LinearLayout {
     }
 
     private static Bitmap decode(File file) throws IOException {
-        var bitmap = BitmapFactory.decodeFile(file.getPath());
+        // Android refuses to draw bitmaps over about 100 MB, so very large pictures are halved.
+        var bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), bounds);
+        var options = new BitmapFactory.Options();
+        options.inSampleSize = 1;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 4096) options.inSampleSize *= 2;
+        var bitmap = BitmapFactory.decodeFile(file.getPath(), options);
         if (bitmap == null) throw new IOException("Picture could not be read");
         return bitmap;
     }
