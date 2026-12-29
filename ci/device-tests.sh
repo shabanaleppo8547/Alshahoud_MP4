@@ -16,4 +16,7 @@ adb logcat -d >device-results/logcat.txt
 adb shell getprop ro.build.version.sdk >device-results/sdk.txt
 adb exec-out run-as org.lecturecompressor tar -C files -c results >device-results/results.tar || true
 tar -C device-results -xf device-results/results.tar && rm device-results/results.tar
+# The job log is readable without downloading artifacts: show measurements and any failed export.
+cat device-results/results/*.jsonl 2>/dev/null
+grep -E -A12 ' [WE] (LectureExport|LectureQueue|AndroidRuntime)' device-results/logcat.txt | head -150
 grep -E '^OK \(' device-results/instrumentation.txt || { echo "device tests failed"; exit 1; }
