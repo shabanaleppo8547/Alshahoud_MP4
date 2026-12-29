@@ -187,27 +187,35 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+    env:
+      # Without signing secrets, releases are signed and published by hand (docs/RELEASE.md).
+      SIGNING: ${{ secrets.LECTURE_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
+        if: env.SIGNING == 'true'
         with:
           name: native
           path: native/out
       - uses: actions/setup-java@v4
+        if: env.SIGNING == 'true'
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        if: env.SIGNING == 'true'
         with:
           cache-read-only: true
       - name: Match tag to application release
+        if: env.SIGNING == 'true'
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           version="$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)"
           [[ "$GITHUB_REF_NAME" == "v$version" ]]
       - name: Build and verify signed release
+        if: env.SIGNING == 'true'
         env:
           LECTURE_KEYSTORE_B64: ${{ secrets.LECTURE_KEYSTORE_B64 }}
           LECTURE_STORE_PASSWORD: ${{ secrets.LECTURE_STORE_PASSWORD }}
@@ -231,6 +239,7 @@ jobs:
           done
           (cd dist && sha256sum ./*.apk > SHA256SUMS)
       - name: Publish download
+        if: env.SIGNING == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

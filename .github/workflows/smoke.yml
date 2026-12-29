@@ -1,0 +1,45 @@
+name: Release smoke test
+# Installs the published APK itself on emulators and starts it, because releases are signed outside CI.
+on:
+  push:
+    branches: ['claude/**', main]
+    paths: ['ci/release-smoke.txt', '.github/workflows/smoke.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the published APK and check it
+        run: |
+          set -euo pipefail
+          tag="$(sed -n 's/^tag=//p' ci/release-smoke.txt)"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          curl -fsSL -o app.apk "$base/lecture-compressor-${tag#v}-universal.apk"
+          curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
+          grep "universal.apk" SHA256SUMS | sed 's/  .*/  app.apk/' | sha256sum -c -
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app.apk |
+            grep -i "$(cut -d' ' -f1 docs/release-certificate.sha256)"
+      - name: Start the emulator
+        run: ci/emulator.sh ${{ matrix.api }}
+      - name: Install, run the bundled encoder and open the app
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb install app.apk
+          lib="$(adb shell pm dump org.lecturecompressor | sed -n 's/.*nativeLibraryPath=//p' | head -1 | tr -d '\r')"
+          adb shell "ls $lib/x86_64 2>/dev/null || ls $lib"
+          adb shell "$lib/x86_64/libffmpeg.so -version || $lib/libffmpeg.so -version" | head -2
+          adb logcat -c
+          adb shell am start -W -n org.lecturecompressor/.MainActivity
+          sleep 15
+          adb shell pidof org.lecturecompressor
+          if adb logcat -d | grep -E -A20 'FATAL EXCEPTION'; then exit 1; fi
