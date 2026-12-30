@@ -14,3 +14,4 @@ local.properties
 .env.*
 /.private/
 /artifacts/
+__pycache__/
