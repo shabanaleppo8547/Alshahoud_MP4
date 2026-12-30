@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.util.Log;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.transformer.ExportException;
 
 import org.lecturecompressor.engine.Control;
@@ -28,6 +30,7 @@ import java.util.function.DoubleConsumer;
  * pieces are joined with the original sound. A pause or heat stop loses at most the piece in
  * progress, and a restart continues after the last finished piece.
  */
+@OptIn(markerClass = UnstableApi.class)
 final class FastExport {
     static volatile int pieceSeconds = 60;
 

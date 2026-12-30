@@ -3,6 +3,8 @@ package org.lecturecompressor;
 import android.content.Context;
 import android.net.Uri;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.transformer.ExportException;
 
 import org.lecturecompressor.engine.Control;
@@ -28,6 +30,7 @@ import java.util.Locale;
  * @param startMs  where the sample starts in the source
  * @param frameMs  time between consecutive pictures
  */
+@OptIn(markerClass = UnstableApi.class)
 record Sample(File clip, List<File> original, List<File> encoded, long startMs, long lengthMs,
               long frameMs, int width, int height) {
 
