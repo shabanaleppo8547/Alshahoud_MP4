@@ -48,7 +48,7 @@ final class FastExport {
         double total = 0;
         for (var piece : pieces) total += piece[1] - piece[0];
 
-        String signature = fast.width() + "x" + fast.height() + " " + pieces.size() + " " + pieceSeconds + " "
+        String signature = "2 " + fast.width() + "x" + fast.height() + " " + pieces.size() + " " + pieceSeconds + " "
                 + spec.compat + " " + spec.targetMB;
         var saved = new File(work, "fast.properties");
         var state = load(saved);
