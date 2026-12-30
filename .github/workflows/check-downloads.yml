@@ -1,0 +1,34 @@
+name: Public download verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-downloads.yml']
+permissions:
+  contents: read
+jobs:
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the public page and all three downloads without cookies or redirects
+        run: |
+          node --input-type=module - <<'JS'
+          import { verify, hashes } from './site/build.mjs';
+          import assert from 'node:assert/strict';
+          const origin = 'https://alshahoud-mp4.vercel.app';
+          const page = await fetch(origin, { redirect: 'error' });
+          assert.equal(page.status, 200);
+          const html = await page.text();
+          for (const [abi, digest] of Object.entries(hashes)) {
+            const path = '/apk/lecture-compressor-2.0.0-' + abi + '.apk';
+            assert(html.includes('href="' + path + '"'));
+            const response = await fetch(origin + path, {redirect: 'error'});
+            assert.equal(response.status, 200);
+            assert.match(response.headers.get('content-disposition') || '', /^attachment/i);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            verify(bytes, digest);
+            console.log('Verified public download', path, bytes.length);
+          }
+          JS
