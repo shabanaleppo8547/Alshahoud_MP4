@@ -79,7 +79,7 @@ final class OutputFiles {
         if (base.isEmpty()) base = "lecture";
         int codepoints = base.codePointCount(0, base.length());
         if (codepoints > 48) base = base.substring(0, base.offsetByCodePoints(0, 48));
-        String rendition = job.spec().rendition;
+        String rendition = job.spec().rendition.equals(Rendition.ORIGINAL.label) ? "" : job.spec().rendition;
         if (!rendition.isEmpty()) return base + "-" + rendition + ext;
         return base + (custom.isEmpty() ? "-compressed" : "") + ext;
     }

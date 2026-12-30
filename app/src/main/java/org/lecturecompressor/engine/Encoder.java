@@ -131,7 +131,7 @@ public final class Encoder {
         }
         if (job.video() == null && !sound) throw new IOException("Nothing to write");
         progress.accept(0.98);
-        mux(job, videoList, audioList, output);
+        mux(job.video() != null && job.video().codec() == Recipe.Codec.HEVC, videoList, audioList, output);
         var result = verify(job, output, frames);
         progress.accept(1);
         return result;
@@ -225,7 +225,50 @@ public final class Encoder {
         ffmpeg.execute(args, control);
     }
 
-    private void mux(Job job, List<String> video, List<String> audio, File output) throws IOException {
+    /**
+     * Joins pictures that another encoder (the phone's own) made in separate pieces, and adds the
+     * original sound.
+     *
+     * @param pieces  video-only MP4 files in order, each starting at time zero
+     * @param lengths seconds of the source that each piece covers
+     * @param audioKbps 0 copies the source audio
+     */
+    public Result assemble(List<File> pieces, List<Double> lengths, List<double[]> ranges, boolean keepAudio,
+                           int audioKbps, boolean hevc, File output) throws IOException {
+        if (!work.isDirectory() && !work.mkdirs()) throw new IOException("Work folder unavailable");
+        var videoList = new ArrayList<String>();
+        for (int i = 0; i < pieces.size(); i++) {
+            videoList.add("file '" + escape(pieces.get(i)) + "'\ninpoint 0\nduration "
+                    + Frames.seconds(lengths.get(i)) + "\n");
+        }
+        var audioList = new ArrayList<String>();
+        boolean sound = keepAudio && !source.audio().isEmpty();
+        if (sound) {
+            int index = 0;
+            for (var range : ranges) {
+                File file = new File(work, "a" + index++ + ".m4a");
+                extractAudio(range, audioKbps, file);
+                audioList.add("file '" + escape(file) + "'\ninpoint 0\nduration "
+                        + Frames.seconds(range[1] - range[0]) + "\n");
+            }
+        }
+        mux(hevc, videoList, audioList, output);
+        double expected = lengths.stream().mapToDouble(Double::doubleValue).sum();
+        if (output.length() == 0) throw new IOException("No output");
+        var info = MediaInfo.probeFile(ffmpeg, control, output.getPath());
+        if (!info.videoCodec().equals(hevc ? "hevc" : "h264")) {
+            throw new IOException("Output codec is " + info.videoCodec());
+        }
+        if (sound && info.audio().size() != source.audio().size()) throw new IOException("Output lost an audio track");
+        double actual = info.durationMs() / 1000.0;
+        if (Math.abs(actual - expected) > Math.max(2.0, expected * 0.002)) {
+            throw new IOException("Output lasts " + actual + " s, expected " + expected);
+        }
+        decodeSamples(output, actual);
+        return new Result(output.length(), 0, info.durationMs(), info);
+    }
+
+    private void mux(boolean hevc, List<String> video, List<String> audio, File output) throws IOException {
         var args = new ArrayList<>(List.of("-v", "error", "-nostdin", "-y", "-copyts"));
         if (!video.isEmpty()) args.addAll(List.of("-f", "concat", "-safe", "0", "-i", list("video.txt", video)));
         if (audio.size() == 1) args.addAll(List.of("-i", new File(work, "a0.m4a").getPath()));
@@ -233,7 +276,7 @@ public final class Encoder {
         if (!video.isEmpty()) args.addAll(List.of("-map", "0:v:0"));
         if (!audio.isEmpty()) args.addAll(List.of("-map", (video.isEmpty() ? "0" : "1") + ":a"));
         args.addAll(List.of("-c", "copy", "-map_metadata", "-1", "-map_chapters", "-1"));
-        if (job.video() != null && job.video().codec() == Recipe.Codec.HEVC) {
+        if (hevc && !video.isEmpty()) {
             args.addAll(List.of("-tag:v", "hvc1"));
         }
         args.addAll(List.of("-movflags", "+faststart", "-f", "mp4", output.getPath()));
@@ -285,7 +328,11 @@ public final class Encoder {
         if (wrong) {
             throw new IOException("Output lasts " + info.durationMs() / 1000.0 + " s, expected " + expected);
         }
-        double length = info.durationMs() / 1000.0;
+        decodeSamples(output, info.durationMs() / 1000.0);
+        return new Result(output.length(), packets[0], info.durationMs(), info);
+    }
+
+    private void decodeSamples(File output, double length) throws IOException {
         double[] probes = {0, length / 2, Math.max(0, length - 3)};
         for (double at : probes) {
             var args = new ArrayList<>(List.of("-v", "error", "-nostdin", "-xerror"));
@@ -293,7 +340,6 @@ public final class Encoder {
             args.addAll(List.of("-i", output.getPath(), "-t", "2", "-f", "null", "-"));
             ffmpeg.execute(args, control);
         }
-        return new Result(output.length(), packets[0], info.durationMs(), info);
     }
 
     private static long readLong(File file) throws IOException {

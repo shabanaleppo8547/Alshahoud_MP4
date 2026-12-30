@@ -1,5 +1,6 @@
 package org.lecturecompressor;
 
+import android.os.PowerManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -95,6 +96,16 @@ final class UiLocale {
         if (holds.contains(Control.Hold.USER)) return R.string.hold_user;
         if (holds.contains(Control.Hold.HEAT)) return R.string.hold_heat;
         return R.string.hold_battery;
+    }
+
+    /** A sentence about the phone's heat as Android reports it, or 0 when there is nothing to say. */
+    static int heat(int status, boolean stopped) {
+        if (status >= PowerManager.THERMAL_STATUS_CRITICAL) return R.string.heat_critical;
+        if (status >= PowerManager.THERMAL_STATUS_SEVERE) {
+            return stopped ? R.string.heat_severe_stopped : R.string.heat_severe;
+        }
+        if (stopped) return R.string.heat_cooled;
+        return status >= PowerManager.THERMAL_STATUS_MODERATE ? R.string.heat_moderate : 0;
     }
 
     static int problem(QueueStore.Problem problem) {

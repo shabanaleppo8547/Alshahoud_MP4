@@ -1,8 +1,8 @@
 package org.lecturecompressor;
 
 import android.content.Context;
-import android.net.Uri;
 
+import org.lecturecompressor.engine.HardwarePlan;
 import org.lecturecompressor.engine.MediaInfo;
 import org.lecturecompressor.engine.Strategy;
 
@@ -38,51 +38,39 @@ final class Requests {
         return new int[]{Math.max(2, w), Math.max(2, h)};
     }
 
-    /**
-     * Bitrate for the hardware path: generous per pixel, because phone encoders need more bits
-     * than the software ones for the same picture, but never close to the source rate.
-     */
-    static int fastBitrate(int width, int height, double fps, long sourceBps, boolean hevc) {
-        double rate = fps > 0 ? Math.min(fps, 60) : 30;
-        double bps = width * (double) height * rate * (hevc ? 0.045 : 0.065);
-        if (sourceBps > 0) bps = Math.min(bps, sourceBps * 0.6);
-        return (int) Math.max(150_000, Math.min(bps, 60_000_000));
-    }
-
     static boolean fastUsesHevc(JobSpec spec) {
         return spec.compat != org.lecturecompressor.engine.Search.Compat.H264_ONLY
                 && Engines.hardwareEncoder("video/hevc");
     }
 
-    static long fastBytes(Context context, SourceInfo source, JobSpec spec) {
-        if (spec.mode == JobSpec.Mode.AUDIO) {
-            double seconds = spec.ranges(source.durationMs()).stream().mapToDouble(r -> r[1] - r[0]).sum();
-            return Math.round(seconds * 192_000 / 8);
-        }
+    /** What the phone's own encoder will be asked for. */
+    record Fast(int width, int height, boolean hevc, HardwarePlan plan) {}
+
+    static Fast fast(SourceInfo source, JobSpec spec, List<double[]> ranges) {
         int[] size = dimensions(source.width(), source.height(), spec.shortEdge);
-        double seconds = spec.ranges(source.durationMs()).stream().mapToDouble(r -> r[1] - r[0]).sum();
-        long video = fastBitrate(size[0], size[1], source.fps(), source.videoBps(), fastUsesHevc(spec));
-        long audio = source.hasAudio() && !spec.silent ? 128_000 : 0;
-        return Math.round((video + audio) * seconds / 8);
+        boolean hevc = source.hdr() || fastUsesHevc(spec);
+        double seconds = ranges.stream().mapToDouble(r -> r[1] - r[0]).sum();
+        double whole = Math.max(0.5, source.durationMs() / 1000.0);
+        long sourceBytes = Math.round(source.bytes() * seconds / whole);
+        long audioBps = 0;
+        if (source.hasAudio() && !spec.silent) {
+            // What the file holds besides the picture is the sound.
+            long rest = Math.round(source.bytes() * 8 / whole) - source.videoBps();
+            audioBps = spec.audioKbps > 0 ? spec.audioKbps * 1000L
+                    : !MediaInfo.copyable(source.audioCodec()) ? 192_000
+                    : Math.max(64_000, Math.min(rest > 0 ? rest : 128_000, 320_000));
+        }
+        long target = spec.mode == JobSpec.Mode.TARGET ? spec.targetMB * 1_000_000L : 0;
+        return new Fast(size[0], size[1], hevc, HardwarePlan.of(size[0], size[1], source.fps(), hevc, seconds,
+                sourceBytes, source.videoBps(), Math.round(audioBps * seconds / 8), target));
     }
 
-    static HardwareExport.Request hardware(Context context, QueueStore.Job job, MediaInfo info,
-                                           List<double[]> ranges) {
-        var spec = job.spec();
-        var plan = job.plan();
-        boolean audio = !info.audio().isEmpty() && !spec.silent;
-        int[] size = dimensions(info.width(), info.height(), spec.shortEdge);
-        boolean hevc = info.hdr() || fastUsesHevc(spec);
-        int bitrate = fastBitrate(size[0], size[1], info.fps(), info.videoBps(), hevc);
-        if (plan != null) {
-            // Fallback after the software encoder: aim near its size, with headroom for hardware.
+    static long fastBytes(Context context, SourceInfo source, JobSpec spec) {
+        var ranges = spec.ranges(source.durationMs());
+        if (spec.mode == JobSpec.Mode.AUDIO) {
             double seconds = ranges.stream().mapToDouble(r -> r[1] - r[0]).sum();
-            bitrate = (int) Math.max(bitrate / 2, Math.min(bitrate, plan.bytes() * 8 * 1.6 / seconds));
+            return Math.round(seconds * 192_000 / 8);
         }
-        int audioKbps = !audio ? 0 : spec.audioKbps > 0 ? spec.audioKbps
-                : info.audioCopyable() ? 0 : 192;
-        return new HardwareExport.Request(Uri.parse(job.input()), hevc ? "video/hevc" : "video/avc",
-                size[0], size[1], info.width(), info.height(), bitrate, audio, audioKbps, true, info.hdr(),
-                info.durationMs(), ranges);
+        return fast(source, spec, ranges).plan().bytes();
     }
 }

@@ -30,6 +30,7 @@ import org.lecturecompressor.engine.Analyzer;
 import org.lecturecompressor.engine.Control;
 import org.lecturecompressor.engine.Encoder;
 import org.lecturecompressor.engine.Ffmpeg;
+import org.lecturecompressor.engine.HeatPolicy;
 import org.lecturecompressor.engine.MediaInfo;
 import org.lecturecompressor.engine.Recipe;
 import org.lecturecompressor.engine.Strategy;
@@ -54,6 +55,10 @@ import static org.lecturecompressor.QueueStore.State;
  */
 @OptIn(markerClass = UnstableApi.class)
 public final class CompressionService extends Service {
+    /** Setting: "warn" keeps working while the phone is hot; "early" pauses at the severe level. */
+    static final String HEAT_STOP = "heat_stop";
+    /** Setting: "manual" waits for the user after a heat stop; "auto" continues once cooled. */
+    static final String HEAT_RESUME = "heat_resume";
     static final String ACTION_CANCEL = "org.lecturecompressor.CANCEL";
     static final String ACTION_PAUSE = "org.lecturecompressor.PAUSE";
     static final String ACTION_RESUME = "org.lecturecompressor.RESUME";
@@ -71,19 +76,20 @@ public final class CompressionService extends Service {
         final String id;
         final Control control = new Control();
         volatile boolean cancelRequested;
-        /** False while the phone's own encoder runs, which cannot be frozen. */
-        volatile boolean holdable = true;
+        final HeatPolicy heat = new HeatPolicy();
+        volatile boolean autoResume;
         PowerManager.WakeLock wake;
         Running(String id) { this.id = id; }
 
         /**
-         * The processor may sleep while the user or a low battery holds the job. Heat holds keep
-         * it awake so that the job notices when the phone has cooled.
+         * The processor may sleep while the user or a low battery holds the job. A heat hold that
+         * resumes by itself keeps it awake so that the job notices when the phone has cooled.
          */
         synchronized void syncWake() {
             if (wake == null) return;
             var holds = control.holds();
-            boolean idle = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.BATTERY);
+            boolean idle = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.BATTERY)
+                    || holds.contains(Control.Hold.HEAT) && !autoResume;
             if (idle && wake.isHeld()) wake.release();
             else if (!idle && !wake.isHeld()) wake.acquire(12 * 60 * 60 * 1000L);
         }
@@ -126,12 +132,33 @@ public final class CompressionService extends Service {
                 .setAction(ACTION_CANCEL).putExtra(EXTRA_JOB, id));
     }
 
-    /** Pausing keeps the encoder alive but frozen; nothing is lost. */
-    static void pause(boolean paused) {
+    /**
+     * Pausing freezes the software encoder; the fast method drops only the piece in progress.
+     * Continuing also lifts a heat stop, unless the phone is still critically hot.
+     */
+    static void pause(Context context, boolean paused) {
         var current = running;
-        if (current == null || paused && !current.holdable) return;
+        if (current == null) return;
         current.control.hold(Control.Hold.USER, paused);
+        if (!paused) {
+            var power = context.getSystemService(PowerManager.class);
+            applyHeat(context, current, power.getCurrentThermalStatus());
+            if (current.heat.proceed()) current.control.hold(Control.Hold.HEAT, false);
+        }
         current.syncWake();
+    }
+
+    /** Android's own word for how hot the phone is, or NONE when no job is running. */
+    static int heatStatus() {
+        var current = running;
+        return current == null ? PowerManager.THERMAL_STATUS_NONE : current.heat.status();
+    }
+
+    private static void applyHeat(Context context, Running current, int status) {
+        var preferences = UiLocale.preferences(context);
+        boolean early = "early".equals(preferences.getString(HEAT_STOP, "warn"));
+        current.autoResume = "auto".equals(preferences.getString(HEAT_RESUME, "manual"));
+        current.control.hold(Control.Hold.HEAT, current.heat.update(status, early, current.autoResume));
     }
 
     /** Why the running job is waiting: empty when it is not. */
@@ -203,15 +230,17 @@ public final class CompressionService extends Service {
 
     private void applyThermal(int status) {
         var current = running;
-        if (current == null || !current.holdable) return;
-        if (status >= PowerManager.THERMAL_STATUS_SEVERE) current.control.hold(Control.Hold.HEAT, true);
-        else if (status <= PowerManager.THERMAL_STATUS_MODERATE) current.control.hold(Control.Hold.HEAT, false);
+        if (current == null) return;
+        int before = current.heat.status();
+        applyHeat(this, current, status);
+        current.syncWake();
+        if (before != status) refreshNotification();
     }
 
     /** Below 10% and not charging, the job waits instead of draining the phone. */
     private void applyBattery() {
         var current = running;
-        if (current == null || !current.holdable) return;
+        if (current == null) return;
         var status = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (status == null) return;
         int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -256,7 +285,7 @@ public final class CompressionService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_PAUSE.equals(action) || ACTION_RESUME.equals(action)) {
-            pause(ACTION_PAUSE.equals(action));
+            pause(this, ACTION_PAUSE.equals(action));
             refreshNotification();
             if (!draining) stopSelf(startId);
             return START_NOT_STICKY;
@@ -305,7 +334,6 @@ public final class CompressionService extends Service {
             while (!stopping && (job = queue.firstWaiting()) != null) {
                 // A service stopped a moment ago may still be winding its job down.
                 while (running != null && !stopping) SystemClock.sleep(200);
-                if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL) break;
                 process(job);
             }
         } catch (IOException error) {
@@ -315,8 +343,7 @@ public final class CompressionService extends Service {
             boolean failed = readFailed;
             main.post(() -> {
                 draining = false;
-                if (!failed && !stopping && queue.firstWaiting() != null
-                        && power.getCurrentThermalStatus() < PowerManager.THERMAL_STATUS_CRITICAL) {
+                if (!failed && !stopping && queue.firstWaiting() != null) {
                     draining = true;
                     worker.execute(this::drain);
                 } else {
@@ -379,7 +406,7 @@ public final class CompressionService extends Service {
 
             stage = Problem.CODEC;
             var plan = job.plan();
-            if (plan == null && spec.mode != JobSpec.Mode.FAST && spec.mode != JobSpec.Mode.AUDIO) {
+            if (plan == null && !spec.hardware() && spec.mode != JobSpec.Mode.AUDIO) {
                 queue.update(id, old -> old.with(State.ANALYZING, Problem.NONE));
                 report(id, State.ANALYZING, 0, -1, 0);
                 var features = Analyzer.analyze(ffmpeg, current.control, info, 10);
@@ -394,6 +421,11 @@ public final class CompressionService extends Service {
                 throw new ExportProblem(State.SKIPPED, Problem.NOT_WORTH);
             }
 
+            if (spec.mode == JobSpec.Mode.FAST && !spec.allowLarger
+                    && Requests.fast(job.source(), spec, ranges).plan().notWorth()) {
+                throw new ExportProblem(State.SKIPPED, Problem.NOT_WORTH);
+            }
+
             stage = Problem.SPACE;
             long expected = plan != null ? plan.bytes() : Requests.fastBytes(this, job.source(), spec);
             if (OutputFiles.free(this) < requiredBytes(expected, spec.destination)) {
@@ -404,34 +436,30 @@ public final class CompressionService extends Service {
             queue.update(id, old -> old.with(State.ENCODING, Problem.NONE));
             var meter = new Meter(id, work, expected, job.workedMs());
             meter.accept(0);
-            String mime = null;
-            if (spec.mode == JobSpec.Mode.FAST) {
-                hardware(job, info, ranges, staging, current, meter);
-                mime = null;
+            if (spec.hardware()) {
+                FastExport.run(this, job, info, ranges, work, staging, current.control, meter::accept);
+            } else if (spec.mode == JobSpec.Mode.AUDIO) {
+                int kbps = info.audioCopyable() && spec.audioKbps == 0 ? 0
+                        : spec.audioKbps > 0 ? spec.audioKbps : 192;
+                new Encoder(ffmpeg, current.control, work, info)
+                        .run(new Encoder.Job(ranges, null, true, kbps, chunkSeconds), staging, meter::accept);
             } else {
-                if (spec.mode == JobSpec.Mode.AUDIO) {
-                    int kbps = info.audioCopyable() && spec.audioKbps == 0 ? 0
-                            : spec.audioKbps > 0 ? spec.audioKbps : 192;
-                    new Encoder(ffmpeg, current.control, work, info)
-                            .run(new Encoder.Job(ranges, null, true, kbps, chunkSeconds), staging, meter::accept);
-                } else {
-                    var recipe = plan.recipe();
-                    keepOnly(work, recipe, ranges);
-                    try {
-                        new Encoder(ffmpeg, current.control, work, info).run(new Encoder.Job(ranges, recipe,
-                                        plan.audio() != Strategy.Audio.NONE, plan.audioKbps(), chunkSeconds),
-                                staging, meter::accept);
-                    } catch (Ffmpeg.Failure crash) {
-                        // The software encoder died (not a full disk): fall back to the phone's own
-                        // encoder rather than losing the job. Lossless has no such fallback.
-                        if (OutputFiles.free(this) < OutputFiles.RESERVE || recipe.lossless()
-                                || recipe.tenBit()) throw crash;
-                        Log.w("LectureExport", "Software encoder failed, using the hardware encoder: "
-                                + crash.getMessage());
-                        job = queue.update(id, old -> old.withNote(Note.HARDWARE_FALLBACK));
-                        if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
-                        hardware(job, info, ranges, staging, current, meter);
-                    }
+                var recipe = plan.recipe();
+                keepOnly(work, recipe, ranges);
+                try {
+                    new Encoder(ffmpeg, current.control, work, info).run(new Encoder.Job(ranges, recipe,
+                                    plan.audio() != Strategy.Audio.NONE, plan.audioKbps(), chunkSeconds),
+                            staging, meter::accept);
+                } catch (Ffmpeg.Failure crash) {
+                    // The software encoder died (not a full disk): fall back to the phone's own
+                    // encoder rather than losing the job. Lossless has no such fallback.
+                    if (OutputFiles.free(this) < OutputFiles.RESERVE || recipe.lossless()
+                            || recipe.tenBit()) throw crash;
+                    Log.w("LectureExport", "Software encoder failed, using the hardware encoder: "
+                            + crash.getMessage());
+                    job = queue.update(id, old -> old.withNote(Note.HARDWARE_FALLBACK));
+                    if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
+                    FastExport.run(this, job, info, ranges, work, staging, current.control, meter::accept);
                 }
             }
             current.control.check();
@@ -546,26 +574,6 @@ public final class CompressionService extends Service {
         }
     }
 
-    private void hardware(Job job, MediaInfo info, List<double[]> ranges, File staging, Running current,
-                          Meter meter) throws IOException, ExportException {
-        var request = Requests.hardware(this, job, info, ranges);
-        current.holdable = false;
-        for (var hold : Control.Hold.values()) current.control.hold(hold, false);
-        current.syncWake();
-        try {
-            HardwareExport.run(this, request, staging, current.control, percent -> meter.accept(percent / 100.0));
-        } catch (ExportException error) {
-            boolean encoder = error.errorCode >= 4001 && error.errorCode <= 4003;
-            if (!encoder || request.videoMime().equals("video/avc") || request.hdr()) throw error;
-            if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
-            var h264 = new HardwareExport.Request(request.input(), "video/avc", request.width(),
-                    request.height(), request.sourceWidth(), request.sourceHeight(), request.videoBps(),
-                    request.audio(), request.audioKbps(), request.video(), false, request.durationMs(),
-                    request.ranges());
-            HardwareExport.run(this, h264, staging, current.control, percent -> meter.accept(percent / 100.0));
-        }
-    }
-
     private record Verified(int width, int height, long durationMs, String mime) {}
 
     /** Reads the staged file back with Android's own parser, as players on this phone will. */
@@ -667,8 +675,11 @@ public final class CompressionService extends Service {
         var open = new Intent(this, MainActivity.class).putExtra("open_queue", true)
                 .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         var holds = holds();
+        int heat = heatStatus();
         String text = local.getString(UiLocale.state(progress == null ? State.PREPARING : progress.phase()));
         if (!holds.isEmpty()) text = local.getString(UiLocale.hold(holds));
+        int warning = UiLocale.heat(heat, holds.contains(Control.Hold.HEAT));
+        if (warning != 0) text = local.getString(warning) + " · " + text;
         if (progress != null && progress.percent() >= 0) text += " · " + UiLocale.percent(local, progress.percent());
         if (progress != null && progress.remainingMs() >= 0 && holds.isEmpty()) {
             text += " · " + local.getString(R.string.eta, UiLocale.duration(progress.remainingMs()));
@@ -678,6 +689,7 @@ public final class CompressionService extends Service {
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(local.getText(R.string.app_name))
                 .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE
                         | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -686,12 +698,9 @@ public final class CompressionService extends Service {
                         progress == null || progress.percent() < 0);
         if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if (job != null) {
-            boolean paused = holds.contains(Control.Hold.USER);
-            // The phone's own encoder cannot be frozen, so the fast method offers no pause.
-            if (job.spec().mode != JobSpec.Mode.FAST && job.note() != Note.HARDWARE_FALLBACK) {
-                builder.addAction(action(local.getText(paused ? R.string.resume : R.string.pause),
-                        paused ? ACTION_RESUME : ACTION_PAUSE, job.id(), 2));
-            }
+            boolean paused = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.HEAT);
+            builder.addAction(action(local.getText(paused ? R.string.resume : R.string.pause),
+                    paused ? ACTION_RESUME : ACTION_PAUSE, job.id(), 2));
             builder.addAction(action(local.getText(R.string.cancel), ACTION_CANCEL, job.id(), 1));
         }
         return builder.build();

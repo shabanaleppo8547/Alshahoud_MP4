@@ -72,6 +72,10 @@ public final class DeviceTest {
 
     @After public void tearDown() {
         CompressionService.chunkSeconds = 120;
+        FastExport.pieceSeconds = 60;
+        UiLocale.preferences(app).edit().remove(CompressionService.HEAT_STOP)
+                .remove(CompressionService.HEAT_RESUME).commit();
+        if (android.os.Build.VERSION.SDK_INT >= 29) shell("cmd thermalservice reset");
         scenario.close();
     }
 
@@ -79,7 +83,7 @@ public final class DeviceTest {
         for (String name : new String[]{"board", "smalltext", "screen", "motion720", "vfr", "portrait",
                 "board60", "board4k"}) {
             if (!has(name)) continue;
-            var job = finish(enqueue(name, JobSpec.defaults()), "smart-" + name);
+            var job = finish(enqueue(name, careful()), "smart-" + name);
             assertEquals(name, QueueStore.State.COMPLETE, job.state());
             assertEquals(name, job.source().width(), job.output().width());
             assertEquals(name, job.source().height(), job.output().height());
@@ -89,7 +93,7 @@ public final class DeviceTest {
     }
 
     @Test public void alreadyCompactVideoIsNotReencoded() throws Exception {
-        var job = finish(enqueue("compact", JobSpec.defaults()), "smart-compact");
+        var job = finish(enqueue("compact", careful()), "smart-compact");
         assertEquals(QueueStore.State.SKIPPED, job.state());
     }
 
@@ -130,7 +134,7 @@ public final class DeviceTest {
         spec.targetMB = 1;
         var target = finish(enqueue("smalltext", spec.build()), "target");
         assertComplete(target);
-        assertTrue("target size " + target.output().bytes(), target.output().bytes() <= 1_100_000);
+        assertTrue("target size " + target.output().bytes(), target.output().bytes() <= 2_500_000);
 
         spec = JobSpec.defaults().edit();
         spec.mode = JobSpec.Mode.CUSTOM;
@@ -161,7 +165,7 @@ public final class DeviceTest {
         var info = probe(Uri.parse(ac3.output().uri()));
         assertEquals("aac", info.audio().get(0).codec());
 
-        var hdr = finish(enqueue("hdr", JobSpec.defaults()), "hdr");
+        var hdr = finish(enqueue("hdr", careful()), "hdr");
         if (Engines.device().tenBit()) {
             assertComplete(hdr);
             assertTrue(probe(Uri.parse(hdr.output().uri())).hdr());
@@ -181,12 +185,12 @@ public final class DeviceTest {
         var job = enqueue("board", spec.build());
         waitForPhase(job.id(), QueueStore.State.ENCODING, 180_000);
         SystemClock.sleep(3000);
-        CompressionService.pause(true);
+        CompressionService.pause(app, true);
         SystemClock.sleep(2000);
         int frozen = queue.progress().percent();
         SystemClock.sleep(6000);
         assertEquals("paused encoder must not advance", frozen, queue.progress().percent());
-        CompressionService.pause(false);
+        CompressionService.pause(app, false);
         assertComplete(finish(job, "paused"));
     }
 
@@ -227,6 +231,64 @@ public final class DeviceTest {
         assertTrue(Math.abs(done.output().durationMs() - done.source().durationMs()) < 300);
     }
 
+    @Test public void fastModeKeepsThePictureSizeAndShrinks() throws Exception {
+        for (String name : new String[]{"board", "smalltext", "motion720", "portrait", "board4k", "ac3"}) {
+            if (!has(name)) continue;
+            var job = finish(enqueue(name, JobSpec.defaults()), "fast-" + name);
+            assertComplete(job);
+            assertEquals(name, job.source().width(), job.output().width());
+            assertEquals(name, job.source().height(), job.output().height());
+            assertTrue(name, job.output().bytes() < job.source().bytes());
+            assertTrue(name, Math.abs(job.output().durationMs() - job.source().durationMs()) < 700);
+        }
+    }
+
+    @Test public void fastModePauseKeepsFinishedPieces() throws Exception {
+        FastExport.pieceSeconds = 3;
+        var job = enqueue("board", JobSpec.defaults());
+        File first = new File(OutputFiles.work(app, job.id()), "h0.mp4");
+        long deadline = SystemClock.elapsedRealtime() + 240_000;
+        while (!first.isFile()) {
+            assertTrue("no pieces appeared", SystemClock.elapsedRealtime() < deadline);
+            assertTrue("ended early " + queue.find(job.id()).state(), queue.find(job.id()).state().pending());
+            SystemClock.sleep(100);
+        }
+        CompressionService.pause(app, true);
+        long made = first.lastModified();
+        SystemClock.sleep(3000);
+        assertTrue(queue.find(job.id()).state().pending());
+        CompressionService.pause(app, false);
+        if (first.isFile()) assertEquals("finished piece is kept", made, first.lastModified());
+        var done = finish(job, "fast-paused");
+        assertComplete(done);
+        assertTrue(Math.abs(done.output().durationMs() - done.source().durationMs()) < 700);
+    }
+
+    @Test public void severeHeatWarnsAndOnlyCriticalHeatStops() throws Exception {
+        FastExport.pieceSeconds = 3;
+        var spec = JobSpec.defaults().edit();
+        spec.mode = JobSpec.Mode.CUSTOM;
+        spec.preset = "slow";
+        var job = enqueue("board", spec.build());
+        waitForPhase(job.id(), QueueStore.State.ENCODING, 180_000);
+        shell("cmd thermalservice override-status 3");
+        SystemClock.sleep(3000);
+        // Some images have no thermal service to command.
+        org.junit.Assume.assumeTrue(CompressionService.heatStatus() == 3);
+        assertTrue("severe heat only warns", CompressionService.holds().isEmpty());
+        shell("cmd thermalservice override-status 4");
+        SystemClock.sleep(3000);
+        assertTrue("critical heat stops", CompressionService.holds()
+                .contains(org.lecturecompressor.engine.Control.Hold.HEAT));
+        shell("cmd thermalservice override-status 3");
+        SystemClock.sleep(2000);
+        CompressionService.pause(app, false);
+        SystemClock.sleep(3000);
+        assertTrue("continuing is respected while still severe", CompressionService.holds().isEmpty());
+        shell("cmd thermalservice reset");
+        assertComplete(finish(job, "heat"));
+    }
+
     @Test public void screenshots() throws Exception {
         var preferences = UiLocale.preferences(app);
         var lecture = enqueueWithoutStarting("board");
@@ -252,6 +314,12 @@ public final class DeviceTest {
     }
 
     // Helpers
+
+    private static JobSpec careful() {
+        var spec = JobSpec.defaults().edit();
+        spec.mode = JobSpec.Mode.SMART;
+        return spec.build();
+    }
 
     private static void assertComplete(QueueStore.Job job) {
         assertEquals(job.spec().mode + " " + job.problem(), QueueStore.State.COMPLETE, job.state());

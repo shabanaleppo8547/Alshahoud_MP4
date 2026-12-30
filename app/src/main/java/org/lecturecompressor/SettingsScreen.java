@@ -27,6 +27,20 @@ final class SettingsScreen extends Screen {
         page.addView(ink.segments(List.of(say(R.string.language_ar), say(R.string.language_en)),
                 LANGUAGES.indexOf(saved.getString("language", "ar")), index -> change("language", LANGUAGES.get(index))));
         ink.gap(page, 28);
+        page.addView(ink.heading(say(R.string.heat_title)));
+        ink.gap(page, 10);
+        page.addView(ink.segments(List.of(say(R.string.heat_warn), say(R.string.heat_early)),
+                "early".equals(saved.getString(CompressionService.HEAT_STOP, "warn")) ? 1 : 0,
+                index -> change(CompressionService.HEAT_STOP, index == 1 ? "early" : "warn")));
+        ink.gap(page, 8);
+        page.addView(ink.small(say(R.string.heat_detail)));
+        ink.gap(page, 16);
+        page.addView(ink.heading(say(R.string.heat_resume_title)));
+        ink.gap(page, 10);
+        page.addView(ink.segments(List.of(say(R.string.heat_manual), say(R.string.heat_auto)),
+                "auto".equals(saved.getString(CompressionService.HEAT_RESUME, "manual")) ? 1 : 0,
+                index -> change(CompressionService.HEAT_RESUME, index == 1 ? "auto" : "manual")));
+        ink.gap(page, 28);
         page.addView(ink.heading(say(R.string.about)));
         ink.gap(page, 8);
         page.addView(ink.body(say(R.string.about_copy)));

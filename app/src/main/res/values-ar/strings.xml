@@ -94,14 +94,14 @@
 
     <!-- Method -->
     <string name="method">طريقة الضغط</string>
-    <string name="mode_smart">ذكية</string>
-    <string name="mode_smart_detail">موصى بها. تجد أصغر ملف يُبقي الكتابة واضحة.</string>
+    <string name="mode_smart">دقيقة (بطيئة)</string>
+    <string name="mode_smart_detail">تجرّب إعدادات على مقاطع من فيديوك بالمعالج. للمحاضرة الطويلة قد تستغرق ساعات ويسخن الهاتف.</string>
     <string name="mode_maximum">أقصى ضغط</string>
-    <string name="mode_maximum_detail">جودة قريبة جدًا من الأصل. تجرّب إعدادات أكثر وتستغرق وقتًا أطول.</string>
-    <string name="mode_fast">سريعة</string>
-    <string name="mode_fast_detail">تستخدم المرمّز المدمج في الهاتف. أسرع، لكن الملف أكبر.</string>
+    <string name="mode_maximum_detail">أصغر ملف بجودة قريبة جدًا من الأصل. بطيئة جدًا: ساعات للمحاضرة الطويلة.</string>
+    <string name="mode_fast">سريعة (موصى بها)</string>
+    <string name="mode_fast_detail">بشريحة الفيديو في الهاتف: أسرع بكثير وتسخّنه أقل. تستهدف خُمس حجم الأصل مع بقاء الكتابة واضحة.</string>
     <string name="mode_target">حجم محدد</string>
-    <string name="mode_target_detail">تختار الحجم، ويخبرك التطبيق مسبقًا إن كان سيضر بالجودة.</string>
+    <string name="mode_target_detail">تختار الحجم، ويخبرك التطبيق مسبقًا إن كان سيضر بالكتابة. بشريحة الفيديو.</string>
     <string name="mode_lossless">دون أي فقد</string>
     <string name="mode_lossless_detail">تبقى كل نقطة في الصورة كما هي. قد يصبح الملف أكبر.</string>
     <string name="mode_custom">احترافية</string>
@@ -173,7 +173,6 @@
     <string name="sound_copied">يُنسخ الصوت الأصلي دون إعادة ترميز</string>
     <string name="sound_convert_asked">يُحوَّل إلى AAC بمعدل \u2066%1$d kb/s\u2069 حسب اختيارك</string>
     <string name="sound_convert_format">سيُحوَّل إلى AAC، لأن صوت %1$s لا يعمل على كل الأجهزة داخل ملف MP4</string>
-    <string name="sound_convert_join">سيُحوَّل إلى AAC، لأن الطريقة السريعة تدمج جزأين</string>
     <string name="sound_convert_named">%1$s: الصوت بترميز %2$s، وهو لا يعمل على كل الأجهزة داخل ملف MP4، لذلك سيُحوَّل إلى AAC.</string>
 
     <!-- Trim -->
@@ -251,7 +250,6 @@
     <string name="queue_background">يمكنك الخروج من التطبيق، وسيستمر الضغط في الخلفية.</string>
     <string name="note_resumed">يُستأنف بعد انقطاع</string>
     <string name="note_hardware">لم يعمل المرمّز الأساسي مع هذا الفيديو، فاستُخدم مرمّز الهاتف السريع بدلًا منه.</string>
-    <string name="no_pause">لا يمكن إيقاف الطريقة السريعة مؤقتًا، بل إلغاؤها فقط.</string>
     <string name="pause">إيقاف مؤقت</string>
     <string name="resume">استئناف</string>
     <string name="cancel">إلغاء</string>
@@ -275,7 +273,7 @@
     <string name="state_deleted">حُذف الملف</string>
     <string name="state_skipped">جرى تخطيه</string>
     <string name="hold_user">متوقف مؤقتًا</string>
-    <string name="hold_heat">ننتظر حتى يبرد الهاتف</string>
+    <string name="hold_heat">متوقف بسبب الحرارة</string>
     <string name="hold_battery">البطارية منخفضة، ننتظر توصيل الشاحن</string>
     <string name="problem_interrupted">أوقف Android العمل. حاول مجددًا.</string>
     <string name="problem_source">تعذّرت قراءة الملف الأصلي. ربما نُقل أو تغيّر أو حُذف.</string>
@@ -345,4 +343,21 @@
         <item quantity="many">ابدأ (%1$d ملفًا)</item>
         <item quantity="other">ابدأ (%1$d ملف)</item>
     </plurals>
+    <string name="heat_title">عند سخونة الهاتف</string>
+    <string name="heat_warn">تنبيه فقط</string>
+    <string name="heat_early">توقف مبكر</string>
+    <string name="heat_detail">«تنبيه فقط» يتوقف وحده عند الحرارة الخطرة فقط. «توقف مبكر» يتوقف عند الحرارة الشديدة ليبرد.</string>
+    <string name="heat_resume_title">بعد أن يبرد</string>
+    <string name="heat_manual">أضغط «متابعة»</string>
+    <string name="heat_auto">يتابع وحده</string>
+    <string name="heat_moderate">حرارة معتدلة، والعمل مستمر</string>
+    <string name="heat_severe">حرارة شديدة: الأفضل أن توقفه مؤقتًا</string>
+    <string name="heat_severe_stopped">حرارة شديدة، اتركه يبرد</string>
+    <string name="heat_critical">حرارة خطرة: توقف تلقائيًا وحُفظ ما أُنجز</string>
+    <string name="heat_cooled">برد الهاتف، اضغط «استئناف» لتتابع</string>
+    <string name="fast_pause">في الطريقة السريعة يعيد الإيقاف المؤقت الدقيقة الحالية فقط.</string>
+    <string name="fast_raised">خُمس الحجم الأصلي لا يكفي لكتابة واضحة هنا. أقرب حجم مناسب نحو %1$s.</string>
+    <string name="rendition_original">الأصلية</string>
+    <string name="version_original">دقة التصوير كما هي</string>
+    <string name="versions_this">دقات هذا الفيديو</string>
 </resources>

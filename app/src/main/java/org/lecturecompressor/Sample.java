@@ -3,6 +3,8 @@ package org.lecturecompressor;
 import android.content.Context;
 import android.net.Uri;
 
+import androidx.media3.transformer.ExportException;
+
 import org.lecturecompressor.engine.Control;
 import org.lecturecompressor.engine.Ffmpeg;
 import org.lecturecompressor.engine.MediaInfo;
@@ -55,13 +57,44 @@ record Sample(File clip, List<File> original, List<File> encoded, long startMs, 
         encode.addAll(List.of("-movflags", "+faststart", "-f", "mp4", clip.getPath()));
         ffmpeg.execute(encode, control);
 
+        return pictures(context, uri, info, clip, folder, start, length, recipe.width(), recipe.height(), control);
+    }
+
+    /** The same, made by the phone's own encoder exactly as the fast method will. */
+    static Sample fast(Context context, Uri uri, MediaInfo info, SourceInfo source, JobSpec spec,
+                       long startMs, long lengthMs, Control control) throws IOException {
+        File folder = folder(context);
+        OutputFiles.deleteTree(folder);
+        if (!folder.mkdirs()) throw new IOException("Preview folder unavailable");
+        long duration = info.durationMs();
+        long length = Math.min(lengthMs, duration);
+        long start = Math.max(0, Math.min(startMs, duration - length));
+        var fast = Requests.fast(source, spec, spec.ranges(duration));
+        boolean audio = !spec.silent && !info.audio().isEmpty();
+        File clip = new File(folder, "sample.mp4");
+        var request = new HardwareExport.Request(uri, fast.hevc() ? "video/hevc" : "video/avc", fast.width(),
+                fast.height(), info.width(), info.height(), fast.plan().videoBps(), audio,
+                audio && !info.audioCopyable() ? 192 : 0, true, info.hdr(), duration,
+                List.of(new double[]{start / 1000.0, (start + length) / 1000.0}));
+        try {
+            HardwareExport.run(context, request, clip, control, percent -> { }, () -> false);
+        } catch (ExportException error) {
+            throw new IOException("The phone's encoder failed", error);
+        }
+        return pictures(context, uri, info, clip, folder, start, length, fast.width(), fast.height(), control);
+    }
+
+    /** Still pictures of the same instants from the original and the sample. */
+    private static Sample pictures(Context context, Uri uri, MediaInfo info, File clip, File folder, long start,
+                                   long length, int width, int height, Control control) throws IOException {
+        var ffmpeg = new AndroidFfmpeg(context, uri);
         double fps = info.fps() > 0 ? info.fps() : 30;
         int every = Math.max(1, (int) Math.round(fps / 4));
         int limit = (int) Math.ceil(length / 1000.0 * fps / every);
         limit = Math.max(1, Math.min(limit, 24));
-        String pick = "select=not(mod(n\\," + every + ")),scale=" + recipe.width() + ":" + recipe.height()
+        String pick = "select=not(mod(n\\," + every + ")),scale=" + width + ":" + height
                 + ":flags=lanczos+accurate_rnd,format=rgb24";
-        ffmpeg.execute(List.of("-v", "error", "-nostdin", "-y", "-ss", from, "-t", span, "-i",
+        ffmpeg.execute(List.of("-v", "error", "-nostdin", "-y", "-ss", seconds(start), "-t", seconds(length), "-i",
                 Ffmpeg.SOURCE, "-map", "0:v:0", "-an", "-vf", pick, "-fps_mode", "passthrough",
                 "-frames:v", Integer.toString(limit), new File(folder, "a%03d.png").getPath()), control);
         ffmpeg.execute(List.of("-v", "error", "-nostdin", "-y", "-i", clip.getPath(), "-map", "0:v:0",
@@ -73,7 +106,7 @@ record Sample(File clip, List<File> original, List<File> encoded, long startMs, 
         int count = Math.min(original.size(), encoded.size());
         if (count == 0) throw new IOException("The sample has no pictures");
         return new Sample(clip, original.subList(0, count), encoded.subList(0, count), start, length,
-                Math.round(every * 1000.0 / fps), recipe.width(), recipe.height());
+                Math.round(every * 1000.0 / fps), width, height);
     }
 
     static File folder(Context context) {

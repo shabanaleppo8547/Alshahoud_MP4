@@ -21,6 +21,7 @@ import static org.lecturecompressor.QueueStore.State;
 final class QueueScreen extends Screen {
     private long revision;
     private boolean busy;
+    private int heatShown;
     private EnumSet<Control.Hold> holds = EnumSet.noneOf(Control.Hold.class);
     private Job running;
     private ProgressBar bar;
@@ -104,28 +105,32 @@ final class QueueScreen extends Screen {
         page.addView(figures);
         if (job.note() == Note.RESUMED) note(page, R.string.note_resumed);
         if (job.note() == Note.HARDWARE_FALLBACK) note(page, R.string.note_hardware);
+        heatShown = CompressionService.heatStatus();
+        int warning = UiLocale.heat(heatShown, holds.contains(Control.Hold.HEAT));
+        if (warning != 0) {
+            ink.gap(page, 10);
+            ink.notice(page, say(warning), heatShown >= android.os.PowerManager.THERMAL_STATUS_SEVERE);
+        }
         ink.gap(page, 16);
         var actions = ink.row();
-        if (!hardware(job)) {
-            boolean paused = holds.contains(Control.Hold.USER);
-            Ink.stretch(actions, ink.secondary(say(paused ? R.string.resume : R.string.pause), () -> {
-                CompressionService.pause(!paused);
-                refresh();
-            }));
-            ink.gapAcross(actions, 10);
-        }
+        boolean paused = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.HEAT);
+        Ink.stretch(actions, ink.secondary(say(paused ? R.string.resume : R.string.pause), () -> {
+            CompressionService.pause(app, !paused);
+            refresh();
+        }));
+        ink.gapAcross(actions, 10);
         Ink.stretch(actions, ink.secondary(say(R.string.cancel), () -> app.confirm(say(R.string.cancel_prompt),
                 R.string.cancel_action, () -> CompressionService.cancel(app, job.id()))));
         page.addView(actions);
-        if (hardware(job)) note(page, R.string.no_pause);
+        if (hardware(job)) note(page, R.string.fast_pause);
         ink.gap(page, 12);
         page.addView(ink.small(say(R.string.queue_background)));
         progress();
     }
 
-    /** The phone's own encoder cannot be frozen half way. */
+    /** The phone's own encoder cannot be frozen half way, so a pause repeats the current piece. */
     private static boolean hardware(Job job) {
-        return job.spec().mode == JobSpec.Mode.FAST || job.note() == Note.HARDWARE_FALLBACK;
+        return job.spec().hardware() || job.note() == Note.HARDWARE_FALLBACK;
     }
 
     private void note(LinearLayout page, int text) {
@@ -206,7 +211,8 @@ final class QueueScreen extends Screen {
 
     @Override void tick() {
         if (revision != app.queue.revision() || busy != CompressionService.busy()
-                || !holds.equals(CompressionService.holds())) refresh();
+                || !holds.equals(CompressionService.holds())
+                || heatShown != CompressionService.heatStatus()) refresh();
         else if (running != null) progress();
     }
 

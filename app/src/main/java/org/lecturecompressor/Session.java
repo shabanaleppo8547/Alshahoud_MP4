@@ -50,6 +50,22 @@ final class Session {
         return Requests.fastBytes(context, item.draft().source, item.spec());
     }
 
+    /** Seconds of work: from the trials, or from how fast the phone's encoder has been; else 0. */
+    static long expectedSeconds(Context context, Estimator.Item item) {
+        var plan = item.plan();
+        if (plan != null) return plan.seconds();
+        var spec = item.spec();
+        if (!spec.hardware()) return 0;
+        var source = item.draft().source;
+        return FastExport.Speed.seconds(context, source.width(), source.height(), source.fps(),
+                keptMs(source, spec) / 1000.0);
+    }
+
+    static Requests.Fast fast(Estimator.Item item) {
+        var source = item.draft().source;
+        return Requests.fast(source, item.spec(), item.spec().ranges(source.durationMs()));
+    }
+
     /** The same share of the original that the finished file covers. */
     static long originalBytes(SourceInfo source, JobSpec spec) {
         return Math.round(source.bytes() * (double) keptMs(source, spec) / source.durationMs());
@@ -108,6 +124,7 @@ final class Session {
     }
 
     static boolean notWorth(Estimator.Item item) {
+        if (item.spec().mode == JobSpec.Mode.FAST) return fast(item).plan().notWorth();
         Strategy.Plan plan = item.plan();
         return plan != null && plan.notWorth() && item.spec().mode != JobSpec.Mode.LOSSLESS;
     }

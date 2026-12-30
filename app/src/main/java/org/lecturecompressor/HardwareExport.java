@@ -43,6 +43,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 /** The fast path: the phone's own encoder through AndroidX Media3. */
@@ -60,8 +61,12 @@ final class HardwareExport {
 
     private HardwareExport() {}
 
-    static void run(Context context, Request request, File output, Control control, IntConsumer progress)
-            throws IOException, ExportException {
+    /**
+     * @param interrupt asked while encoding; true stops this export
+     * @return false when it was interrupted before finishing
+     */
+    static boolean run(Context context, Request request, File output, Control control, IntConsumer progress,
+                       BooleanSupplier interrupt) throws IOException, ExportException {
         var thread = new HandlerThread("LectureTransformer");
         thread.start();
         var handler = new Handler(thread.getLooper());
@@ -91,11 +96,13 @@ final class HardwareExport {
             });
             while (true) {
                 if (control.cancelled()) throw new Control.Cancelled();
+                // MediaCodec cannot be paused, so a hold ends this piece and it is made again later.
+                if (interrupt.getAsBoolean()) return false;
                 try {
                     future.get(600, TimeUnit.MILLISECONDS);
-                    return;
+                    return true;
                 } catch (TimeoutException ignored) {
-                    // MediaCodec cannot be paused; cancellation is checked between waits.
+                    // Still encoding.
                 }
             }
         } catch (ExecutionException error) {

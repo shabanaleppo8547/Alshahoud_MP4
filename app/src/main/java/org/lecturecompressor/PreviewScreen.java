@@ -29,7 +29,7 @@ final class PreviewScreen extends Screen {
 
     @Override CharSequence title() {
         return item.spec().rendition.isEmpty() ? say(R.string.preview)
-                : say(R.string.preview) + " · " + Facts.ltr(item.spec().rendition);
+                : say(R.string.preview) + " · " + Facts.rendition(app, item.spec().rendition);
     }
 
     @Override void build(LinearLayout page) {
@@ -68,8 +68,11 @@ final class PreviewScreen extends Screen {
         var draft = item.draft();
         long from = Session.originalTime(draft.source, item.spec(), at);
         var current = control;
-        app.prepareMedia(current, () -> Sample.make(app.getApplicationContext(), draft.uri, draft.info, item.plan(),
-                from, LENGTH_MS, current), result -> {
+        app.prepareMedia(current, () -> item.spec().hardware()
+                ? Sample.fast(app.getApplicationContext(), draft.uri, draft.info, draft.source, item.spec(),
+                        from, LENGTH_MS, current)
+                : Sample.make(app.getApplicationContext(), draft.uri, draft.info, item.plan(), from, LENGTH_MS,
+                        current), result -> {
             sample = result;
             failed = result == null;
             refresh();
@@ -130,12 +133,13 @@ final class PreviewScreen extends Screen {
     private void facts(LinearLayout page) {
         var plan = item.plan();
         long before = Session.originalBytes(item.draft().source, item.spec());
+        long after = Session.expectedBytes(app, item);
         ink.fact(page, say(R.string.expected_size), Facts.change(app, UiLocale.bytes(app, before),
-                UiLocale.bytes(app, plan.bytes())));
-        ink.fact(page, say(R.string.space_saved), Facts.saving(app, before, plan.bytes()));
-        ink.fact(page, say(R.string.expected_time), Facts.span(app, plan.seconds()));
+                UiLocale.bytes(app, after)));
+        ink.fact(page, say(R.string.space_saved), Facts.saving(app, before, after));
+        ink.fact(page, say(R.string.expected_time), Facts.span(app, Session.expectedSeconds(app, item)));
         ink.fact(page, say(R.string.sound), Facts.sound(app, item));
-        if (plan.recipe().kbps() > 0) {
+        if (plan != null && plan.recipe().kbps() > 0) {
             ink.gap(page, 8);
             page.addView(ink.small(say(R.string.preview_two_pass)));
         }

@@ -17,7 +17,7 @@ final class Choices {
     private static final String[] AV1_PRESETS = {"12", "10", "8", "6", "4"};
     static final int SPEEDS = PRESETS.length;
 
-    JobSpec.Mode mode = JobSpec.Mode.SMART;
+    JobSpec.Mode mode = JobSpec.Mode.FAST;
     Search.Compat compat = Search.Compat.HEVC;
     /** Empty keeps one file at the original size. */
     final EnumSet<Rendition> renditions = EnumSet.noneOf(Rendition.class);
@@ -82,13 +82,23 @@ final class Choices {
     /** Lossless and sound-only results have no smaller versions. */
     boolean versionsApply() { return !audioOnly() && mode != JobSpec.Mode.LOSSLESS; }
 
+    /** The qualities wanted from this video. */
+    EnumSet<Rendition> renditions(Draft draft) {
+        return draft.renditions != null ? draft.renditions : renditions;
+    }
+
     /** One specification for every file that this video will produce; empty when there is none. */
     List<JobSpec> specs(Draft draft) {
         var result = new ArrayList<JobSpec>();
         if (audioOnly() && !draft.source.hasAudio()) return result;
         if (versionsApply()) {
-            for (var rendition : renditions) {
+            var wanted = renditions(draft);
+            for (var rendition : wanted) {
                 if (!rendition.fits(draft.source)) continue;
+                // "Original" already covers a quality that would come out at the same size.
+                if (rendition != Rendition.ORIGINAL && wanted.contains(Rendition.ORIGINAL)
+                        && java.util.Arrays.equals(rendition.size(draft.source),
+                                new int[]{draft.source.width(), draft.source.height()})) continue;
                 var spec = spec(draft);
                 spec.rendition = rendition.label;
                 spec.shortEdge = rendition.shortEdge;

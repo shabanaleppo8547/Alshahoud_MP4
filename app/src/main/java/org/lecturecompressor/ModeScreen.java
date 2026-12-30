@@ -49,10 +49,10 @@ final class ModeScreen extends Screen {
 
     @Override void build(LinearLayout page) {
         ink.rule(page);
-        mode(page, JobSpec.Mode.SMART, R.string.mode_smart_detail);
-        mode(page, JobSpec.Mode.MAXIMUM, R.string.mode_maximum_detail);
         mode(page, JobSpec.Mode.FAST, R.string.mode_fast_detail);
         mode(page, JobSpec.Mode.TARGET, R.string.mode_target_detail);
+        mode(page, JobSpec.Mode.SMART, R.string.mode_smart_detail);
+        mode(page, JobSpec.Mode.MAXIMUM, R.string.mode_maximum_detail);
         mode(page, JobSpec.Mode.LOSSLESS, R.string.mode_lossless_detail);
         mode(page, JobSpec.Mode.CUSTOM, R.string.mode_custom_detail);
         ink.gap(page, 24);

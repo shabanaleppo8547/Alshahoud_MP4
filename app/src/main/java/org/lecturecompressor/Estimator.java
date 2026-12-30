@@ -30,7 +30,7 @@ final class Estimator {
         }
         /** Hardware encodes and sound extraction are predicted by arithmetic instead. */
         boolean measurable() {
-            return spec.mode != JobSpec.Mode.FAST && spec.mode != JobSpec.Mode.AUDIO;
+            return !spec.hardware() && spec.mode != JobSpec.Mode.AUDIO;
         }
     }
 

@@ -68,7 +68,7 @@ final class JobSpec {
     }
 
     static final class Builder {
-        Mode mode = Mode.SMART;
+        Mode mode = Mode.FAST;
         Search.Compat compat = Search.Compat.HEVC;
         String rendition = "";
         int shortEdge;
@@ -92,6 +92,9 @@ final class JobSpec {
 
         JobSpec build() { return new JobSpec(this); }
     }
+
+    /** The picture is encoded by the phone's video chip. */
+    boolean hardware() { return mode == Mode.FAST || mode == Mode.TARGET; }
 
     static JobSpec defaults() { return new Builder().build(); }
 

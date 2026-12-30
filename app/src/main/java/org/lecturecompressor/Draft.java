@@ -36,5 +36,8 @@ final class Draft {
         cutEndMs = spec.cutEndMs;
     }
 
+    /** Qualities chosen for this video alone; null follows the choice shared by the batch. */
+    java.util.EnumSet<Rendition> renditions;
+
     boolean trimmed() { return startMs != 0 || endMs != 0 || cutEndMs != 0; }
 }

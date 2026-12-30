@@ -70,7 +70,7 @@ final class Facts {
     static String codec(JobSpec spec, SourceInfo source, Strategy.Plan plan) {
         if (plan != null && plan.recipe() != null) return ltr(UiLocale.codec(plan.recipe().codec().mime));
         if (spec.mode == JobSpec.Mode.CUSTOM) return ltr(UiLocale.codec(spec.codec.mime));
-        if (spec.mode == JobSpec.Mode.FAST) {
+        if (spec.hardware()) {
             return ltr(UiLocale.codec(source.hdr() || Requests.fastUsesHevc(spec)
                     ? Recipe.Codec.HEVC.mime : Recipe.Codec.H264.mime));
         }
@@ -91,10 +91,6 @@ final class Facts {
         if (!copyable) {
             return context.getString(R.string.sound_convert_format, ltr(UiLocale.codec(source.audioCodec())));
         }
-        // The hardware path has to decode and re-encode the sound to join two parts.
-        if (spec.mode == JobSpec.Mode.FAST && spec.cutEndMs != 0) {
-            return context.getString(R.string.sound_convert_join);
-        }
         return context.getString(R.string.sound_copied);
     }
 
@@ -106,12 +102,18 @@ final class Facts {
         return sound(context, job.spec(), job.source(), MediaInfo.copyable(job.source().audioCodec()));
     }
 
+    /** A quality's name as shown. */
+    static String rendition(Context context, String label) {
+        return label.equals(Rendition.ORIGINAL.label) ? context.getString(R.string.rendition_original) : ltr(label);
+    }
+
     /** File name with the version it stands for. */
     static String title(QueueStore.Job job) {
         String name = job.output() != null ? job.output().name()
                 : job.spec().name.isEmpty() ? job.source().name() : job.spec().name;
-        return job.output() != null || job.spec().rendition.isEmpty() ? name(name)
-                : name(name) + " · " + ltr(job.spec().rendition);
+        String rendition = job.spec().rendition;
+        return job.output() != null || rendition.isEmpty() || rendition.equals(Rendition.ORIGINAL.label)
+                ? name(name) : name(name) + " · " + ltr(rendition);
     }
 
     static String folder(Context context, String destination) {

@@ -123,7 +123,7 @@ final class SetupScreen extends Screen {
         ink.rule(page);
         table(page, item);
         remarks(page, item);
-        if (plan != null) {
+        if (plan != null || spec.hardware()) {
             ink.gap(page, 16);
             page.addView(ink.secondary(say(R.string.preview_action), () -> app.push(new PreviewScreen(app, item))));
         }
@@ -146,7 +146,8 @@ final class SetupScreen extends Screen {
         if (after > 0 && after < before) {
             ink.fact(page, say(R.string.space_saved), UiLocale.bytes(app, before - after));
         }
-        if (plan != null) ink.fact(page, say(R.string.expected_time), Facts.span(app, plan.seconds()));
+        long seconds = Session.expectedSeconds(app, item);
+        if (seconds > 0) ink.fact(page, say(R.string.expected_time), Facts.span(app, seconds));
     }
 
     private void trial(LinearLayout page, Estimator.Item item) {
@@ -170,6 +171,10 @@ final class SetupScreen extends Screen {
         var spec = item.spec();
         var plan = item.plan();
         var result = item.result();
+        if (spec.hardware()) {
+            fastRemarks(page, item);
+            return;
+        }
         if (spec.mode == JobSpec.Mode.LOSSLESS) ink.notice(page, say(R.string.lossless_warning), false);
         if (result != null && plan == null) {
             unsupported(page, item, result.unsupported());
@@ -191,6 +196,25 @@ final class SetupScreen extends Screen {
             }
         } else if (!plan.floorMet()) {
             ink.notice(page, say(R.string.floor_missed), true);
+        }
+    }
+
+    /** Sizes too small for fine writing are said before anything is encoded. */
+    private void fastRemarks(LinearLayout page, Estimator.Item item) {
+        var spec = item.spec();
+        var fast = Session.fast(item).plan();
+        if (spec.mode == JobSpec.Mode.FAST && fast.raised()) {
+            ink.notice(page, say(R.string.fast_raised, UiLocale.bytes(app, fast.bytes())), false);
+        }
+        if (spec.mode == JobSpec.Mode.TARGET && fast.degrades()) {
+            int better = (int) Math.ceil(fast.floorBytes() * 1.02 / 1_000_000);
+            ink.notice(page, say(R.string.target_degrades, UiLocale.bytes(app, spec.targetMB * 1_000_000L),
+                    UiLocale.bytes(app, better * 1_000_000L)), true);
+            ink.gap(page, 8);
+            page.addView(ink.secondary(say(R.string.use_size, UiLocale.bytes(app, better * 1_000_000L)), () -> {
+                session.choices.targetMB = better;
+                refresh();
+            }));
         }
     }
 
@@ -243,6 +267,10 @@ final class SetupScreen extends Screen {
             if (own.isEmpty()) ink.notice(page, say(R.string.sound_none_skipped), true);
             for (var item : own) line(page, item);
             var actions = ink.row();
+            if (session.choices.versionsApply()) {
+                actions.addView(ink.plain(say(R.string.versions_this),
+                        () -> app.push(new VersionsScreen(app, draft))));
+            }
             actions.addView(ink.plain(say(R.string.trim), () -> app.push(new TrimScreen(app, draft))));
             actions.addView(ink.plain(say(R.string.remove_from_batch), () -> {
                 session.drafts.remove(draft);
@@ -258,16 +286,15 @@ final class SetupScreen extends Screen {
         var source = item.draft().source;
         long after = Session.expectedBytes(app, item);
         long before = Session.originalBytes(source, spec);
-        String label = !spec.rendition.isEmpty() ? Facts.ltr(spec.rendition)
+        String label = !spec.rendition.isEmpty() ? Facts.rendition(app, spec.rendition)
                 : spec.mode == JobSpec.Mode.AUDIO ? app.getString(R.string.mode_audio)
                 : Facts.size(Facts.outputSize(spec, source, item.plan()));
         var detail = new StringBuilder();
         if (!spec.rendition.isEmpty()) detail.append(Facts.size(Facts.outputSize(spec, source, item.plan())));
         String codec = Facts.codec(spec, source, item.plan());
         if (codec != null) detail.append(detail.length() == 0 ? "" : " · ").append(codec);
-        if (item.plan() != null) {
-            detail.append(" · ").append(app.getString(R.string.about_time, Facts.span(app, item.plan().seconds())));
-        }
+        long time = Session.expectedSeconds(app, item);
+        if (time > 0) detail.append(" · ").append(app.getString(R.string.about_time, Facts.span(app, time)));
         String figure;
         if (after > 0) {
             figure = UiLocale.bytes(app, after) + " · " + Facts.saving(app, before, after);
@@ -280,7 +307,7 @@ final class SetupScreen extends Screen {
                     .toString();
         }
         String text = detail.length() == 0 ? figure : detail + "\n" + figure;
-        if (item.plan() != null) {
+        if (item.plan() != null || spec.hardware()) {
             ink.link(page, label, text, () -> app.push(new PreviewScreen(app, item)));
         } else {
             var row = ink.column();
@@ -307,7 +334,7 @@ final class SetupScreen extends Screen {
             long bytes = Session.expectedBytes(app, item);
             complete &= bytes > 0;
             after += bytes;
-            if (item.plan() != null) seconds += item.plan().seconds();
+            seconds += Session.expectedSeconds(app, item);
         }
         for (var draft : session.drafts) before += draft.source.bytes();
         ink.gap(page, 12);
@@ -325,11 +352,12 @@ final class SetupScreen extends Screen {
 
     private void versionRemarks(LinearLayout page, Draft draft) {
         var choices = session.choices;
-        if (!choices.versionsApply() || choices.renditions.isEmpty()) return;
-        var skipped = choices.renditions.stream().filter(value -> !value.fits(draft.source))
-                .map(value -> Facts.ltr(value.label)).collect(java.util.stream.Collectors.toList());
+        var wanted = choices.renditions(draft);
+        if (!choices.versionsApply() || wanted.isEmpty()) return;
+        var skipped = wanted.stream().filter(value -> !value.fits(draft.source))
+                .map(value -> Facts.rendition(app, value.label)).collect(java.util.stream.Collectors.toList());
         if (skipped.isEmpty()) return;
-        ink.notice(page, say(skipped.size() == choices.renditions.size() ? R.string.versions_none_fit
+        ink.notice(page, say(skipped.size() == wanted.size() ? R.string.versions_none_fit
                 : R.string.versions_skipped, TextUtils.join(" · ", skipped)), false);
     }
 

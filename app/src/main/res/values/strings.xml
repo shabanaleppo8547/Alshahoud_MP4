@@ -94,14 +94,14 @@
 
     <!-- Method -->
     <string name="method">Method</string>
-    <string name="mode_smart">Smart</string>
-    <string name="mode_smart_detail">Recommended. Finds the smallest file that keeps the writing clear.</string>
+    <string name="mode_smart">Careful (slow)</string>
+    <string name="mode_smart_detail">Tries settings on parts of your video with the processor. A long lecture can take hours and heat the phone.</string>
     <string name="mode_maximum">Smallest file</string>
-    <string name="mode_maximum_detail">Quality very close to the original. Tries more settings and takes longer.</string>
-    <string name="mode_fast">Fast</string>
-    <string name="mode_fast_detail">Uses the phone’s own encoder. Quick, but the file is larger.</string>
+    <string name="mode_maximum_detail">The smallest file with quality very close to the original. Very slow: hours for a long lecture.</string>
+    <string name="mode_fast">Fast (recommended)</string>
+    <string name="mode_fast_detail">Uses the phone’s video chip: much faster and cooler. Aims for a fifth of the original size while keeping writing clear.</string>
     <string name="mode_target">Target size</string>
-    <string name="mode_target_detail">You choose the size, and the app tells you beforehand if quality would suffer.</string>
+    <string name="mode_target_detail">You pick the size; the app says first if writing would suffer. Uses the video chip.</string>
     <string name="mode_lossless">Lossless</string>
     <string name="mode_lossless_detail">Every pixel stays the same. The file may become larger.</string>
     <string name="mode_custom">Professional</string>
@@ -173,7 +173,6 @@
     <string name="sound_copied">Original sound copied without re-encoding</string>
     <string name="sound_convert_asked">Converted to AAC at %1$d kb/s, as you chose</string>
     <string name="sound_convert_format">Will be converted to AAC, because %1$s sound does not play reliably in MP4 files</string>
-    <string name="sound_convert_join">Will be converted to AAC, because the fast method has to join two parts</string>
     <string name="sound_convert_named">%1$s: the sound is in %2$s, which does not play reliably in MP4 files, so it will be converted to AAC.</string>
 
     <!-- Trim -->
@@ -251,7 +250,6 @@
     <string name="queue_background">You can leave the app. Compressing goes on in the background.</string>
     <string name="note_resumed">Continues after an interruption</string>
     <string name="note_hardware">The main encoder did not work for this video, so the phone’s fast encoder was used instead.</string>
-    <string name="no_pause">The fast method cannot be paused, only cancelled.</string>
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="cancel">Cancel</string>
@@ -275,7 +273,7 @@
     <string name="state_deleted">File deleted</string>
     <string name="state_skipped">Skipped</string>
     <string name="hold_user">Paused</string>
-    <string name="hold_heat">Waiting for the phone to cool down</string>
+    <string name="hold_heat">Stopped because of heat</string>
     <string name="hold_battery">Waiting for the charger; the battery is low</string>
     <string name="problem_interrupted">Android stopped the work. Try again.</string>
     <string name="problem_source">The original could not be read. It may have been moved, changed or deleted.</string>
@@ -333,4 +331,21 @@
         <item quantity="one">Make %1$d file</item>
         <item quantity="other">Make %1$d files</item>
     </plurals>
+    <string name="heat_title">When the phone gets hot</string>
+    <string name="heat_warn">Warn only</string>
+    <string name="heat_early">Stop early</string>
+    <string name="heat_detail">“Warn only” stops by itself only at critical heat. “Stop early” stops at severe heat so it can cool.</string>
+    <string name="heat_resume_title">After it cools</string>
+    <string name="heat_manual">I press Resume</string>
+    <string name="heat_auto">Resume by itself</string>
+    <string name="heat_moderate">Moderately warm, still working</string>
+    <string name="heat_severe">Severely hot: better to pause</string>
+    <string name="heat_severe_stopped">Severely hot, let it cool</string>
+    <string name="heat_critical">Critically hot: stopped by itself, finished work is kept</string>
+    <string name="heat_cooled">Cooled down, press Resume to continue</string>
+    <string name="fast_pause">In the fast method a pause repeats only the current minute.</string>
+    <string name="fast_raised">A fifth of the original is too little for clear writing here. The nearest suitable size is about %1$s.</string>
+    <string name="rendition_original">Original</string>
+    <string name="version_original">The recording’s own size</string>
+    <string name="versions_this">Qualities for this video</string>
 </resources>
