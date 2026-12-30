@@ -1,5 +1,8 @@
 package org.lecturecompressor;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.view.View;
 import android.text.TextUtils;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -105,6 +108,7 @@ final class QueueScreen extends Screen {
         page.addView(figures);
         if (job.note() == Note.RESUMED) note(page, R.string.note_resumed);
         if (job.note() == Note.HARDWARE_FALLBACK) note(page, R.string.note_hardware);
+        if (job.note() == Note.TONE_MAPPED) note(page, R.string.note_tone_mapped);
         heatShown = CompressionService.heatStatus();
         int warning = UiLocale.heat(heatShown, holds.contains(Control.Hold.HEAT));
         if (warning != 0) {
@@ -173,6 +177,17 @@ final class QueueScreen extends Screen {
         if (problem != 0) {
             ink.gap(page, 2);
             page.addView(ink.small(say(problem)));
+        }
+        if (!job.detail().isEmpty()) {
+            ink.gap(page, 6);
+            var detail = ink.small(job.detail());
+            detail.setTextDirection(View.TEXT_DIRECTION_LTR);
+            detail.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            detail.setTextIsSelectable(true);
+            page.addView(detail);
+            ink.gap(page, 4);
+            page.addView(ink.plain(say(R.string.copy_detail), () -> app.getSystemService(ClipboardManager.class)
+                    .setPrimaryClip(ClipData.newPlainText("error", job.detail()))));
         }
         ink.gap(page, 8);
         var actions = new FlowLayout(app, ink.dp(8));

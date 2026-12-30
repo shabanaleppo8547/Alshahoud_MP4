@@ -253,6 +253,8 @@ public final class DeviceTest {
             assertEquals(job.source().height(), job.output().height());
         } else {
             assertEquals(QueueStore.State.FAILED, job.state());
+            // Every way of asking was tried, and the reason is kept for the person to report.
+            assertTrue(job.detail(), job.detail().contains("H264 plain"));
         }
     }
 

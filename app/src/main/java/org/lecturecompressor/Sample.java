@@ -78,7 +78,7 @@ record Sample(File clip, List<File> original, List<File> encoded, long startMs, 
         var request = new HardwareExport.Request(uri, fast.hevc() ? "video/hevc" : "video/avc", fast.width(),
                 fast.height(), info.width(), info.height(), fast.plan().videoBps(), audio,
                 audio && !info.audioCopyable() ? 192 : 0, true, info.hdr(), duration,
-                List.of(new double[]{start / 1000.0, (start + length) / 1000.0}));
+                List.of(new double[]{start / 1000.0, (start + length) / 1000.0}), false, false);
         try {
             HardwareExport.run(context, request, clip, control, percent -> { }, () -> false);
         } catch (ExportException error) {

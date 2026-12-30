@@ -437,7 +437,9 @@ public final class CompressionService extends Service {
             var meter = new Meter(id, work, expected, job.workedMs());
             meter.accept(0);
             if (spec.hardware()) {
-                FastExport.run(this, job, info, ranges, work, staging, current.control, meter::accept);
+                if (FastExport.run(this, job, info, ranges, work, staging, current.control, meter::accept)) {
+                    job = queue.update(id, old -> old.withNote(Note.TONE_MAPPED));
+                }
             } else if (spec.mode == JobSpec.Mode.AUDIO) {
                 int kbps = info.audioCopyable() && spec.audioKbps == 0 ? 0
                         : spec.audioKbps > 0 ? spec.audioKbps : 192;
@@ -521,6 +523,11 @@ public final class CompressionService extends Service {
                     + (error instanceof Ffmpeg.Failure f ? " " + f.exitCode + " " + f.log : ""), error);
             // Keep finished chunks so that "retry" does not start over.
             keepWork = failure == Problem.SPACE || failure == Problem.SAVE || failure == Problem.CODEC;
+            var broken = queue.find(id);
+            if (broken != null && !current.cancelRequested) {
+                String detail = Diagnostics.report(this, broken, stage, error);
+                queue.updateOrKeep(id, old -> old.withDetail(detail));
+            }
             end(current, id, current.cancelRequested ? State.CANCELLED : State.FAILED,
                     current.cancelRequested ? Problem.NONE : failure);
         } finally {

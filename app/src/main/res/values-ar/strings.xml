@@ -360,4 +360,6 @@
     <string name="rendition_original">الأصلية</string>
     <string name="version_original">دقة التصوير كما هي</string>
     <string name="versions_this">دقات هذا الفيديو</string>
+    <string name="copy_detail">انسخ تفاصيل الخطأ</string>
+    <string name="note_tone_mapped">تعذّر على الهاتف حفظ HDR، فخرج الفيديو بألوان عادية.</string>
 </resources>

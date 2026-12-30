@@ -57,7 +57,7 @@ final class HardwareExport {
      */
     record Request(Uri input, String videoMime, int width, int height, int sourceWidth, int sourceHeight,
                    int videoBps, boolean audio, int audioKbps, boolean video, boolean hdr,
-                   long durationMs, List<double[]> ranges) {}
+                   long durationMs, List<double[]> ranges, boolean plainRate, boolean toneMap) {}
 
     private HardwareExport() {}
 
@@ -138,7 +138,7 @@ final class HardwareExport {
         if (request.video()) {
             var settings = new VideoEncoderSettings.Builder().setBitrate(request.videoBps())
                     .setiFrameIntervalSeconds(5);
-            if (EncoderUtil.getSupportedEncoders(request.videoMime()).stream().anyMatch(info ->
+            if (!request.plainRate() && EncoderUtil.getSupportedEncoders(request.videoMime()).stream().anyMatch(info ->
                     info.getCapabilitiesForType(request.videoMime()).getEncoderCapabilities()
                             .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR))) {
                 settings.setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
@@ -189,7 +189,10 @@ final class HardwareExport {
                     .setEffects(new Effects(List.of(), effects)).build());
         }
         var composition = new Composition.Builder(new EditedMediaItemSequence.Builder(clips).build());
-        if (request.hdr() && request.video()) composition.setHdrMode(Composition.HDR_MODE_KEEP_HDR);
+        if (request.hdr() && request.video()) {
+            composition.setHdrMode(request.toneMap() ? Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL
+                    : Composition.HDR_MODE_KEEP_HDR);
+        }
         return composition.build();
     }
 

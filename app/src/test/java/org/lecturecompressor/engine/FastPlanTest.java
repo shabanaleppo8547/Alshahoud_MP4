@@ -56,4 +56,16 @@ public final class FastPlanTest {
         assertTrue(auto.update(HeatPolicy.SEVERE, false, true));
         assertFalse(auto.update(HeatPolicy.MODERATE, false, true));
     }
+
+    @Test public void everyEncoderFallbackKeepsThePictureAndHdrOnlyGivesUpColoursLast() {
+        var sdr = EncoderLadder.of(true, false);
+        assertEquals(4, sdr.size());
+        assertTrue(sdr.get(0).hevc() && !sdr.get(0).plain());
+        assertTrue(sdr.get(0).joins(sdr.get(1)));
+        assertFalse(sdr.get(1).joins(sdr.get(2)));
+        assertFalse(EncoderLadder.of(false, false).get(0).hevc());
+        var hdr = EncoderLadder.of(true, true);
+        assertFalse(hdr.get(0).toneMap() || hdr.get(1).toneMap());
+        assertTrue(hdr.get(2).toneMap());
+    }
 }

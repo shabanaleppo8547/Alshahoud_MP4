@@ -348,4 +348,6 @@
     <string name="rendition_original">Original</string>
     <string name="version_original">The recording’s own size</string>
     <string name="versions_this">Qualities for this video</string>
+    <string name="copy_detail">Copy error details</string>
+    <string name="note_tone_mapped">The phone could not keep HDR, so the video has ordinary colours.</string>
 </resources>

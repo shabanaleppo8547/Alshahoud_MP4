@@ -13,6 +13,7 @@ import androidx.media3.transformer.ExportException;
 
 import org.lecturecompressor.engine.Control;
 import org.lecturecompressor.engine.Encoder;
+import org.lecturecompressor.engine.EncoderLadder;
 import org.lecturecompressor.engine.HardwarePlan;
 import org.lecturecompressor.engine.MediaInfo;
 
@@ -38,33 +39,36 @@ final class FastExport {
 
     private FastExport() {}
 
-    static void run(Context context, QueueStore.Job job, MediaInfo info, List<double[]> ranges, File work,
+    /** @return true when an HDR recording had to become ordinary colours */
+    static boolean run(Context context, QueueStore.Job job, MediaInfo info, List<double[]> ranges, File work,
                     File staging, Control control, DoubleConsumer progress) throws IOException, ExportException {
         var spec = job.spec();
         var fast = Requests.fast(job.source(), spec, ranges);
-        boolean hevc = fast.hevc();
         var pieces = pieces(ranges);
         double total = 0;
         for (var piece : pieces) total += piece[1] - piece[0];
 
         String signature = fast.width() + "x" + fast.height() + " " + pieces.size() + " " + pieceSeconds + " "
                 + spec.compat + " " + spec.targetMB;
-        var state = load(new File(work, "fast.properties"));
+        var saved = new File(work, "fast.properties");
+        var state = load(saved);
         if (!signature.equals(state.getProperty("signature"))) {
             OutputFiles.deleteTree(work);
             state = new Properties();
             state.setProperty("signature", signature);
             state.setProperty("bps", Integer.toString(fast.plan().videoBps()));
-            state.setProperty("hevc", Boolean.toString(hevc));
         }
         if (!work.isDirectory() && !work.mkdirs()) throw new IOException("Work folder unavailable");
+        var steps = EncoderLadder.of(fast.hevc(), info.hdr());
+        int step = Math.min(Integer.parseInt(state.getProperty("step", "0")), steps.size() - 1);
         int bps = Integer.parseInt(state.getProperty("bps"));
-        hevc = Boolean.parseBoolean(state.getProperty("hevc"));
         boolean calibrated = Boolean.parseBoolean(state.getProperty("calibrated", "false"));
-        save(state, new File(work, "fast.properties"));
+        save(state, saved);
 
         var files = new ArrayList<File>();
         var lengths = new ArrayList<Double>();
+        var failures = new ArrayList<String>();
+        boolean retried = false;
         double done = 0;
         int index = 0;
         while (index < pieces.size()) {
@@ -73,65 +77,78 @@ final class FastExport {
             File finished = new File(work, "h" + index + ".mp4");
             if (!finished.isFile()) {
                 control.check();
+                var way = steps.get(step);
+                // H.264 needs more bits than H.265 for the same picture.
+                double factor = way.hevc() == fast.hevc() ? 1 : 1.4;
+                int rate = (int) Math.min(bps * factor, 80_000_000);
                 File partial = new File(work, "h" + index + ".part.mp4");
                 if (partial.exists() && !partial.delete()) throw new IOException("Could not replace a piece");
-                var request = new HardwareExport.Request(Uri.parse(job.input()), hevc ? "video/hevc" : "video/avc",
-                        fast.width(), fast.height(), info.width(), info.height(), bps, false, 0, true,
-                        info.hdr(), info.durationMs(), List.of(piece));
+                var request = new HardwareExport.Request(Uri.parse(job.input()),
+                        way.hevc() ? "video/hevc" : "video/avc", fast.width(), fast.height(), info.width(),
+                        info.height(), rate, false, 0, true, info.hdr(), info.durationMs(), List.of(piece),
+                        way.plain(), way.toneMap());
                 long began = SystemClock.elapsedRealtime();
                 double before = done;
                 double whole = total;
-                boolean complete;
+                String problem = null;
                 try {
-                    complete = HardwareExport.run(context, request, partial, control,
+                    boolean complete = HardwareExport.run(context, request, partial, control,
                             percent -> progress.accept(0.96 * (before + length * percent / 100.0) / whole),
                             () -> !control.holds().isEmpty());
-                } catch (ExportException error) {
-                    // Some phones refuse H.265 for this picture; H.264 is the safe second choice.
-                    if (!hevc || info.hdr() || index > 0) throw error;
-                    Log.w(TAG, "H.265 encoder failed, using H.264: " + error.errorCode);
-                    hevc = false;
-                    bps = (int) Math.min(bps * 1.4, 80_000_000);
-                    state.setProperty("hevc", "false");
-                    state.setProperty("bps", Integer.toString(bps));
-                    save(state, new File(work, "fast.properties"));
-                    continue;
+                    // Paused or too hot: the piece starts again once the hold is lifted.
+                    if (!complete) continue;
+                    problem = substituted(partial, way.hevc(), fast.width(), fast.height());
+                } catch (Control.Cancelled cancelled) {
+                    throw cancelled;
+                } catch (ExportException | IOException | RuntimeException error) {
+                    problem = Diagnostics.describe(error);
                 }
-                // Paused or too hot: the piece starts again once the hold is lifted.
-                if (!complete) continue;
-                // The phone's encoder may quietly substitute another codec or a smaller picture.
-                var made = format(partial);
-                int width = made.getInteger(MediaFormat.KEY_WIDTH);
-                int height = made.getInteger(MediaFormat.KEY_HEIGHT);
-                boolean smaller = Math.min(width, height) < Math.min(fast.width(), fast.height()) - 16
-                        || Math.max(width, height) < Math.max(fast.width(), fast.height()) - 16;
-                boolean otherCodec = hevc != "video/hevc".equals(made.getString(MediaFormat.KEY_MIME));
-                if (smaller || otherCodec) {
-                    if (!hevc || info.hdr() || index > 0) {
-                        throw new IOException("This phone's encoder cannot keep " + fast.width() + "x"
-                                + fast.height() + ", it made " + width + "x" + height);
+                if (problem != null) {
+                    Log.w(TAG, way.label() + " failed on piece " + (index + 1) + ": " + problem);
+                    failures.add(way.label() + " piece " + (index + 1) + ": " + problem);
+                    // A busy encoder often works a moment later, so each way gets a second chance.
+                    if (!retried) {
+                        retried = true;
+                        SystemClock.sleep(2000);
+                        continue;
                     }
-                    hevc = false;
-                    bps = (int) Math.min(bps * 1.4, 80_000_000);
-                    state.setProperty("hevc", "false");
-                    state.setProperty("bps", Integer.toString(bps));
-                    save(state, new File(work, "fast.properties"));
+                    retried = false;
+                    if (step + 1 >= steps.size()) {
+                        state.setProperty("step", "0");
+                        save(state, saved);
+                        throw new IOException(String.join("\n", failures));
+                    }
+                    if (!way.joins(steps.get(++step))) {
+                        for (var file : files) {
+                            if (!file.delete()) throw new IOException("Could not replace a piece");
+                        }
+                        files.clear();
+                        lengths.clear();
+                        done = 0;
+                        index = 0;
+                        calibrated = false;
+                        state.setProperty("calibrated", "false");
+                    }
+                    state.setProperty("step", Integer.toString(step));
+                    save(state, saved);
                     continue;
                 }
+                retried = false;
                 if (!calibrated) {
                     // Some encoders spend far more than asked; correct that on the first piece.
                     double actual = partial.length() * 8.0 / length;
                     calibrated = true;
                     state.setProperty("calibrated", "true");
                     // The automatic choice never goes far below what writing needs; a chosen size may.
-                    double least = spec.mode == JobSpec.Mode.TARGET ? 150_000 : fast.plan().floorBps() * 0.7;
-                    if (actual > bps * 1.35 && bps > least) {
-                        bps = (int) Math.max(least, bps * (bps / actual));
+                    double least = spec.mode == JobSpec.Mode.TARGET ? 150_000
+                            : fast.plan().floorBps() * 0.7 * factor;
+                    if (actual > rate * 1.35 && rate > least) {
+                        bps = (int) (Math.max(least, rate * (rate / actual)) / factor);
                         state.setProperty("bps", Integer.toString(bps));
-                        save(state, new File(work, "fast.properties"));
+                        save(state, saved);
                         continue;
                     }
-                    save(state, new File(work, "fast.properties"));
+                    save(state, saved);
                 }
                 Speed.record(context, fast.width(), fast.height(), info.fps(), length,
                         SystemClock.elapsedRealtime() - began);
@@ -145,9 +162,32 @@ final class FastExport {
         }
         boolean sound = !spec.silent && !info.audio().isEmpty();
         int audioKbps = spec.audioKbps > 0 ? spec.audioKbps : info.audioCopyable() ? 0 : 192;
-        new Encoder(new AndroidFfmpeg(context, Uri.parse(job.input())), control, work, info)
-                .assemble(files, lengths, ranges, sound, audioKbps, hevc, staging);
+        var encoder = new Encoder(new AndroidFfmpeg(context, Uri.parse(job.input())), control, work, info);
+        boolean hevc = steps.get(step).hevc();
+        try {
+            encoder.assemble(files, lengths, ranges, sound, audioKbps, hevc, staging);
+        } catch (Control.Cancelled cancelled) {
+            throw cancelled;
+        } catch (IOException error) {
+            if (!sound || audioKbps != 0) throw error;
+            // Sound that cannot be copied as it is gets converted instead.
+            Log.w(TAG, "Joining with the original sound failed: " + Diagnostics.describe(error));
+            encoder.assemble(files, lengths, ranges, true, 192, hevc, staging);
+        }
         progress.accept(1);
+        return info.hdr() && steps.get(step).toneMap();
+    }
+
+    /** Says how the phone's encoder swapped the codec or shrank the picture, or null if it did not. */
+    private static String substituted(File file, boolean hevc, int width, int height) throws IOException {
+        var made = format(file);
+        int madeWidth = made.getInteger(MediaFormat.KEY_WIDTH);
+        int madeHeight = made.getInteger(MediaFormat.KEY_HEIGHT);
+        boolean smaller = Math.min(madeWidth, madeHeight) < Math.min(width, height) - 16
+                || Math.max(madeWidth, madeHeight) < Math.max(width, height) - 16;
+        String mime = made.getString(MediaFormat.KEY_MIME);
+        if (!smaller && hevc == "video/hevc".equals(mime)) return null;
+        return "encoder made " + madeWidth + "x" + madeHeight + " " + mime + " instead of " + width + "x" + height;
     }
 
     private static MediaFormat format(File file) throws IOException {

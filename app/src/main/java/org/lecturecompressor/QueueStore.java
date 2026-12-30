@@ -38,7 +38,7 @@ final class QueueStore {
     }
 
     /** Extra information about how a job ran, shown on its card. */
-    enum Note { NONE, RESUMED, HARDWARE_FALLBACK }
+    enum Note { NONE, RESUMED, HARDWARE_FALLBACK, TONE_MAPPED }
 
     /**
      * @param codec     MIME type of the saved video, or audio MIME type for audio-only
@@ -49,45 +49,50 @@ final class QueueStore {
 
     record Job(String id, String input, SourceInfo source, JobSpec spec, Strategy.Plan plan, State state,
                Problem problem, Note note, String pendingUri, String pendingFingerprint, Output output,
-               long workedMs) {
+               long workedMs, String detail) {
         static Job create(Uri input, SourceInfo source, JobSpec spec, Strategy.Plan plan) {
             return new Job(UUID.randomUUID().toString(), input.toString(), source, spec, plan,
-                    State.WAITING, Problem.NONE, Note.NONE, "", "", null, 0);
+                    State.WAITING, Problem.NONE, Note.NONE, "", "", null, 0, "");
         }
 
         Job with(State state, Problem problem) {
             return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
-                    pendingFingerprint, output, workedMs);
+                    pendingFingerprint, output, workedMs, detail);
         }
 
         Job withPlan(Strategy.Plan value) {
             return new Job(id, input, source, spec, value, state, problem, note, pendingUri,
-                    pendingFingerprint, output, workedMs);
+                    pendingFingerprint, output, workedMs, detail);
         }
 
         Job withNote(Note value) {
             return new Job(id, input, source, spec, plan, state, problem, value, pendingUri,
-                    pendingFingerprint, output, workedMs);
+                    pendingFingerprint, output, workedMs, detail);
         }
 
         Job withPending(String uri, String fingerprint) {
             return new Job(id, input, source, spec, plan, state, problem, note, uri, fingerprint, output,
-                    workedMs);
+                    workedMs, detail);
         }
 
         Job withOutput(Output value) {
             return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
-                    pendingFingerprint, value, workedMs);
+                    pendingFingerprint, value, workedMs, detail);
         }
 
         Job withWorked(long value) {
             return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
-                    pendingFingerprint, output, value);
+                    pendingFingerprint, output, value, detail);
         }
 
         Job withSpec(JobSpec value) {
             return new Job(id, input, source, value, plan, state, problem, note, pendingUri,
-                    pendingFingerprint, output, workedMs);
+                    pendingFingerprint, output, workedMs, detail);
+        }
+
+        Job withDetail(String value) {
+            return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
+                    pendingFingerprint, output, workedMs, value);
         }
     }
 
@@ -205,7 +210,7 @@ final class QueueStore {
         update(id, old -> {
             var spec = old.spec().edit();
             spec.allowLarger |= allowLarger;
-            return old.withSpec(spec.build()).with(State.WAITING, Problem.NONE).withOutput(null);
+            return old.withSpec(spec.build()).with(State.WAITING, Problem.NONE).withOutput(null).withDetail("");
         });
     }
 
@@ -240,7 +245,7 @@ final class QueueStore {
                 .put("source", job.source().toJson()).put("spec", job.spec().toJson())
                 .put("state", job.state()).put("problem", job.problem()).put("note", job.note())
                 .put("pendingUri", job.pendingUri()).put("pendingFingerprint", job.pendingFingerprint())
-                .put("worked", job.workedMs());
+                .put("worked", job.workedMs()).put("detail", job.detail());
         if (job.plan() != null) value.put("plan", Estimate.toJson(job.plan()));
         Output out = job.output();
         if (out != null) {
@@ -263,6 +268,6 @@ final class QueueStore {
                 plan == null ? null : Estimate.fromJson(plan), State.valueOf(job.getString("state")),
                 Problem.valueOf(job.getString("problem")), Note.valueOf(job.optString("note", "NONE")),
                 job.optString("pendingUri"), job.optString("pendingFingerprint"), output,
-                job.optLong("worked"));
+                job.optLong("worked"), job.optString("detail"));
     }
 }
