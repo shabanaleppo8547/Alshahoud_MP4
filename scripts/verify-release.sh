@@ -11,6 +11,8 @@ actual="$(awk -F ': ' '/Signer #1 certificate SHA-256 digest:/{print $2}' <<<"$v
 [[ "$actual" == "$expected" ]]
 grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$verification"
 "$build_tools/zipalign" -c -P 16 4 "$apk"
+# Media3 loads these at run time; without them every hardware export fails on the phone.
+unzip -Z1 "$apk" | grep -qx 'assets/shaders/vertex_shader_transformation_es2.glsl'
 permissions="$("$build_tools/aapt" dump permissions "$apk")"
 printf '%s\n' "$permissions"
 if grep -Eq '(android.permission.INTERNET|android.permission.ACCESS_NETWORK_STATE|android.permission.MANAGE_EXTERNAL_STORAGE|READ_MEDIA_|_EXTERNAL_STORAGE)' <<<"$permissions"; then

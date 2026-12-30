@@ -145,6 +145,50 @@ jobs:
           path: device-results
           retention-days: 14
 
+  # The published APKs are made by scripts/package, not by Gradle, so that package is tested too.
+  package:
+    needs: [native, fixtures]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native
+          path: native/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: fixtures
+          path: app/build/fixtures
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Package the app without the Android Gradle plugin
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          export AAPT2="$tools/aapt2" D8="$tools/d8" NATIVE="$PWD/native/out" OUT="$RUNNER_TEMP/package"
+          scripts/package/build-apk.sh
+      - name: Build the tests and sign both with a throwaway key
+        run: |
+          ./gradlew --no-daemon :app:assembleDebugAndroidTest
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=ci
+          openssl pkcs8 -topk8 -nocrypt -in key.pem -outform DER -out key.pk8
+          cp package/unsigned/*-universal.apk app.apk
+          cp "$(find "$GITHUB_WORKSPACE/app/build/outputs/apk" -name '*androidTest.apk' | head -1)" test.apk
+          for apk in app.apk test.apk; do "$tools/apksigner" sign --key key.pk8 --cert cert.pem "$apk"; done
+      - name: Start the emulator
+        run: ci/emulator.sh 36
+      - name: Compress on the packaged app
+        run: |
+          export APP_APK="$RUNNER_TEMP/app.apk" TEST_APK="$RUNNER_TEMP/test.apk"
+          class=org.lecturecompressor.DeviceTest
+          ci/device-tests.sh "$class#fastModeKeepsThePictureSizeAndShrinks,$class#fastModePauseKeepsFinishedPieces,$class#severalQualitiesFromOneSource,$class#everyModeProducesAPlayableFile,$class#originalAudioIsCopiedBitForBit"
+
   old-engine:
     needs: fixtures
     runs-on: ubuntu-24.04

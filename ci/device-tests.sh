@@ -5,8 +5,8 @@ class="${1:?Usage: ci/device-tests.sh TEST_CLASS}"
 export PATH="${ANDROID_HOME:?}/platform-tools:$PATH"
 mkdir -p device-results
 apk() { find app/build/outputs/apk -name "$1" | head -1; }
-app_apk=$(apk 'app-x86_64-debug.apk'); [[ -n $app_apk ]] || app_apk=$(apk 'app-debug.apk')
-test_apk=$(apk '*androidTest.apk')
+app_apk=${APP_APK:-$(apk 'app-x86_64-debug.apk')}; [[ -n $app_apk ]] || app_apk=$(apk 'app-debug.apk')
+test_apk=${TEST_APK:-$(apk '*androidTest.apk')}
 adb install -r -g "$app_apk" || exit 1
 adb install -r -g -t "$test_apk" || exit 1
 adb logcat -c
