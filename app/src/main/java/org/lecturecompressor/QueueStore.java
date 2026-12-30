@@ -8,6 +8,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.lecturecompressor.engine.Strategy;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -18,35 +19,97 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/** The persisted list of jobs, oldest first. Every change is written atomically before it counts. */
 final class QueueStore {
     enum State {
-        WAITING, PREPARING, ENCODING, SAVING, FINALIZING, COMPLETE, FAILED, CANCELLED, DELETED;
-        boolean active() { return this == PREPARING || this == ENCODING || this == SAVING || this == FINALIZING; }
+        WAITING, PREPARING, ANALYZING, ENCODING, SAVING, FINALIZING, COMPLETE, FAILED, CANCELLED, DELETED,
+        /** Not encoded because it would not have saved space; the original is already efficient. */
+        SKIPPED;
+
+        boolean active() {
+            return this == PREPARING || this == ANALYZING || this == ENCODING || this == SAVING
+                    || this == FINALIZING;
+        }
         boolean pending() { return this == WAITING || active(); }
     }
-    enum Problem { NONE, INTERRUPTED, SOURCE, SPACE, CODEC, SAVE, LARGER, HEAT, SYSTEM, OUTPUT }
 
+    enum Problem {
+        NONE, INTERRUPTED, SOURCE, SPACE, CODEC, SAVE, LARGER, HEAT, SYSTEM, OUTPUT, NOT_WORTH, HDR, TARGET
+    }
+
+    /** Extra information about how a job ran, shown on its card. */
+    enum Note { NONE, RESUMED, HARDWARE_FALLBACK }
+
+    /**
+     * @param codec     MIME type of the saved video, or audio MIME type for audio-only
+     * @param elapsedMs working time, including earlier interrupted runs
+     */
     record Output(String uri, String name, long bytes, int width, int height, long durationMs,
                   String codec, long elapsedMs, String fingerprint) {}
 
-    record Job(String id, String input, Planner.Source source, Planner.Options options,
-               boolean allowLarger, State state, Problem problem, String pendingUri, String pendingFingerprint, Output output) {
-        static Job newJob(Uri input, Planner.Source source, Planner.Options options, boolean allowLarger) {
-            return new Job(UUID.randomUUID().toString(), input.toString(), source, options, allowLarger,
-                    State.WAITING, Problem.NONE, "", "", null);
+    record Job(String id, String input, SourceInfo source, JobSpec spec, Strategy.Plan plan, State state,
+               Problem problem, Note note, String pendingUri, String pendingFingerprint, Output output,
+               long workedMs) {
+        static Job create(Uri input, SourceInfo source, JobSpec spec, Strategy.Plan plan) {
+            return new Job(UUID.randomUUID().toString(), input.toString(), source, spec, plan,
+                    State.WAITING, Problem.NONE, Note.NONE, "", "", null, 0);
+        }
+
+        Job with(State state, Problem problem) {
+            return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
+                    pendingFingerprint, output, workedMs);
+        }
+
+        Job withPlan(Strategy.Plan value) {
+            return new Job(id, input, source, spec, value, state, problem, note, pendingUri,
+                    pendingFingerprint, output, workedMs);
+        }
+
+        Job withNote(Note value) {
+            return new Job(id, input, source, spec, plan, state, problem, value, pendingUri,
+                    pendingFingerprint, output, workedMs);
+        }
+
+        Job withPending(String uri, String fingerprint) {
+            return new Job(id, input, source, spec, plan, state, problem, note, uri, fingerprint, output,
+                    workedMs);
+        }
+
+        Job withOutput(Output value) {
+            return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
+                    pendingFingerprint, value, workedMs);
+        }
+
+        Job withWorked(long value) {
+            return new Job(id, input, source, spec, plan, state, problem, note, pendingUri,
+                    pendingFingerprint, output, value);
+        }
+
+        Job withSpec(JobSpec value) {
+            return new Job(id, input, source, value, plan, state, problem, note, pendingUri,
+                    pendingFingerprint, output, workedMs);
         }
     }
 
-    record Progress(String id, int percent, long remainingMs) {}
+    /**
+     * Live progress of the running job (not persisted).
+     *
+     * @param percent     0..100 over the current phase, or -1 when unknown
+     * @param remainingMs estimate, or -1
+     * @param bytes       size written so far, or 0
+     */
+    record Progress(String id, State phase, int percent, long remainingMs, long bytes) {}
+
+    interface Change { Job apply(Job job); }
 
     private final AtomicFile file;
     private volatile List<Job> jobs = List.of();
-    private volatile Progress progress = new Progress("", -1, -1);
+    private volatile Progress progress = new Progress("", State.WAITING, -1, -1, 0);
     private volatile long revision;
     private volatile boolean readable = true;
 
     QueueStore(Context context) {
-        file = new AtomicFile(new File(context.getNoBackupFilesDir(), "queue.json"));
+        file = new AtomicFile(new File(context.getNoBackupFilesDir(), "queue2.json"));
         try {
             JSONArray array = new JSONArray(new String(file.readFully(), StandardCharsets.UTF_8));
             List<Job> loaded = new ArrayList<>();
@@ -65,16 +128,22 @@ final class QueueStore {
     long revision() { return revision; }
     Progress progress() { return progress; }
 
-    void progress(String id, int percent, long remainingMs) {
-        progress = new Progress(id, percent, remainingMs);
-    }
+    void progress(Progress value) { progress = value; }
+
+    void clearProgress() { progress = new Progress("", State.WAITING, -1, -1, 0); }
 
     Job find(String id) {
-        return jobs.stream().filter(job -> job.id().equals(id)).findFirst().orElse(null);
+        for (var job : jobs) {
+            if (job.id().equals(id)) return job;
+        }
+        return null;
     }
 
     Job firstWaiting() {
-        return jobs.stream().filter(job -> job.state() == State.WAITING).findFirst().orElse(null);
+        for (var job : jobs) {
+            if (job.state() == State.WAITING) return job;
+        }
+        return null;
     }
 
     synchronized void add(List<Job> added) throws IOException {
@@ -83,57 +152,68 @@ final class QueueStore {
         commit(next);
     }
 
-    synchronized void change(String id, State state, Problem problem, String pending, Output output)
-            throws IOException {
-        Job old = find(id);
-        if (old == null) throw new IOException("Job is missing");
-        replace(new Job(id, old.input(), old.source(), old.options(), old.allowLarger(), state, problem,
-                pending, pending.equals(old.pendingUri()) ? old.pendingFingerprint() : "", output));
+    /** Applies a change to one job and returns the new value. */
+    synchronized Job update(String id, Change change) throws IOException {
+        List<Job> next = new ArrayList<>(jobs);
+        for (int i = 0; i < next.size(); i++) {
+            if (!next.get(i).id().equals(id)) continue;
+            Job changed = change.apply(next.get(i));
+            next.set(i, changed);
+            commit(next);
+            return changed;
+        }
+        throw new IOException("Job is missing");
     }
 
-    synchronized void recordPending(String id, String uri, String fingerprint) throws IOException {
-        Job old = find(id);
-        if (old == null || old.state() != State.SAVING) throw new IOException("Job is no longer saving");
-        replace(new Job(id, old.input(), old.source(), old.options(), old.allowLarger(),
-                old.state(), old.problem(), uri, fingerprint, null));
+    /**
+     * Like {@link #update}, but when the disk is too full to save, the change still counts for this
+     * run of the app: a failed job must never look as if it were still working.
+     */
+    synchronized void updateOrKeep(String id, Change change) {
+        try {
+            update(id, change);
+        } catch (IOException error) {
+            Log.e("LectureQueue", "Keeping an unsaved change", error);
+            List<Job> next = new ArrayList<>(jobs);
+            for (int i = 0; i < next.size(); i++) {
+                if (next.get(i).id().equals(id)) next.set(i, change.apply(next.get(i)));
+            }
+            jobs = List.copyOf(next);
+            revision++;
+        }
     }
 
+    /** Takes a waiting job for processing; false when it was cancelled meanwhile. */
     synchronized boolean claim(String id) throws IOException {
         Job job = find(id);
         if (job == null || job.state() != State.WAITING) return false;
-        change(id, State.PREPARING, Problem.NONE, job.pendingUri(), null);
+        update(id, old -> old.with(State.PREPARING, Problem.NONE));
         return true;
     }
 
     synchronized boolean cancelWaiting(String id) throws IOException {
         Job job = find(id);
         if (job == null || job.state() != State.WAITING) return false;
-        change(id, State.CANCELLED, Problem.NONE, job.pendingUri(), null);
+        update(id, old -> old.with(State.CANCELLED, Problem.NONE));
         return true;
     }
 
     synchronized void retry(String id, boolean allowLarger) throws IOException {
-        Job old = find(id);
-        if (old == null || old.state() != State.FAILED && old.state() != State.CANCELLED) return;
-        replace(new Job(id, old.input(), old.source(), old.options(), old.allowLarger() || allowLarger,
-                State.WAITING, Problem.NONE, old.pendingUri(), old.pendingFingerprint(), null));
+        Job job = find(id);
+        if (job == null || job.state() != State.FAILED && job.state() != State.CANCELLED
+                && job.state() != State.SKIPPED) return;
+        update(id, old -> {
+            var spec = old.spec().edit();
+            spec.allowLarger |= allowLarger;
+            return old.withSpec(spec.build()).with(State.WAITING, Problem.NONE).withOutput(null);
+        });
     }
 
     synchronized void forget(String id) throws IOException {
-        Job old = find(id);
-        if (old == null || old.state().pending() || !old.pendingUri().isEmpty()) return;
+        Job job = find(id);
+        if (job == null || job.state().pending()) return;
         List<Job> next = new ArrayList<>(jobs);
-        next.remove(old);
-        commit(next);
-    }
-
-    private void replace(Job job) throws IOException {
-        List<Job> next = new ArrayList<>(jobs);
-        for (int i = 0; i < next.size(); i++) {
-            if (!next.get(i).id().equals(job.id())) continue;
-            next.set(i, job);
-            break;
-        }
+        next.remove(job);
         commit(next);
     }
 
@@ -156,56 +236,33 @@ final class QueueStore {
     }
 
     private static JSONObject write(Job job) throws JSONException {
-        Planner.Source s = job.source();
-        Planner.Options o = job.options();
-        JSONObject source = new JSONObject().put("name", s.name()).put("bytes", s.bytes())
-                .put("duration", s.durationMs()).put("width", s.width()).put("height", s.height())
-                .put("fps", s.fps()).put("video", s.videoMime()).put("audio", s.audioMime())
-                .put("vb", s.videoBps()).put("ab", s.audioBps()).put("channels", s.channels())
-                .put("rate", s.sampleRate()).put("motion", s.motion()).put("rotation", s.rotation())
-                .put("hdr", s.hasHdr()).put("audioDuration", s.audioDurationMs())
-                .put("variableFps", s.variableFps());
-        JSONObject options = new JSONObject().put("level", o.level()).put("mode", o.mode())
-                .put("codec", o.codec()).put("speed", o.speed()).put("edge", o.height())
-                .put("fps", o.fps()).put("vb", o.videoKbps()).put("ab", o.audioKbps())
-                .put("quality", o.qualityPercent()).put("target", o.targetMB())
-                .put("start", o.startMs()).put("end", o.endMs()).put("cutStart", o.cutStartMs())
-                .put("cutEnd", o.cutEndMs()).put("name", o.name())
-                .put("destination", o.destination());
-        JSONObject value = new JSONObject().put("id", job.id()).put("input", job.input()).put("source", source)
-                .put("options", options).put("larger", job.allowLarger()).put("state", job.state())
-                .put("problem", job.problem()).put("pendingUri", job.pendingUri())
-                .put("pendingFingerprint", job.pendingFingerprint());
+        JSONObject value = new JSONObject().put("id", job.id()).put("input", job.input())
+                .put("source", job.source().toJson()).put("spec", job.spec().toJson())
+                .put("state", job.state()).put("problem", job.problem()).put("note", job.note())
+                .put("pendingUri", job.pendingUri()).put("pendingFingerprint", job.pendingFingerprint())
+                .put("worked", job.workedMs());
+        if (job.plan() != null) value.put("plan", Estimate.toJson(job.plan()));
         Output out = job.output();
         if (out != null) {
             value.put("output", new JSONObject().put("uri", out.uri()).put("name", out.name())
                     .put("bytes", out.bytes()).put("width", out.width()).put("height", out.height())
-                    .put("duration", out.durationMs()).put("codec", out.codec()).put("elapsed", out.elapsedMs()).put("fingerprint", out.fingerprint()));
+                    .put("duration", out.durationMs()).put("codec", out.codec())
+                    .put("elapsed", out.elapsedMs()).put("fingerprint", out.fingerprint()));
         }
         return value;
     }
 
     private static Job read(JSONObject job) throws JSONException {
-        JSONObject s = job.getJSONObject("source");
-        JSONObject o = job.getJSONObject("options");
         JSONObject out = job.optJSONObject("output");
-        Planner.Source source = new Planner.Source(s.getString("name"), s.getLong("bytes"),
-                s.getLong("duration"), s.getInt("width"), s.getInt("height"), (float) s.getDouble("fps"),
-                s.getString("video"), s.getString("audio"), s.getLong("vb"), s.getInt("ab"),
-                s.getInt("channels"), s.getInt("rate"), (float) s.getDouble("motion"),
-                s.optInt("rotation"), s.optBoolean("hdr"), s.optLong("audioDuration"),
-                s.optBoolean("variableFps"));
-        Planner.Options options = new Planner.Options(Planner.Level.valueOf(o.getString("level")),
-                Planner.Mode.valueOf(o.getString("mode")), Planner.Codec.valueOf(o.getString("codec")),
-                Planner.Speed.valueOf(o.getString("speed")), o.getInt("edge"), o.getInt("fps"),
-                o.getInt("vb"), o.getInt("ab"), o.getInt("quality"), o.getInt("target"),
-                o.getLong("start"), o.getLong("end"), o.optLong("cutStart"), o.optLong("cutEnd"),
-                o.getString("name"), o.getString("destination"));
         Output output = out == null ? null : new Output(out.getString("uri"), out.getString("name"),
                 out.getLong("bytes"), out.getInt("width"), out.getInt("height"), out.getLong("duration"),
                 out.getString("codec"), out.getLong("elapsed"), out.optString("fingerprint"));
-        return new Job(job.getString("id"), job.getString("input"), source, options, job.getBoolean("larger"),
-                State.valueOf(job.getString("state")), Problem.valueOf(job.getString("problem")),
-                job.optString("pendingUri"), job.optString("pendingFingerprint"), output);
+        JSONObject plan = job.optJSONObject("plan");
+        return new Job(job.getString("id"), job.getString("input"),
+                SourceInfo.fromJson(job.getJSONObject("source")), JobSpec.fromJson(job.getJSONObject("spec")),
+                plan == null ? null : Estimate.fromJson(plan), State.valueOf(job.getString("state")),
+                Problem.valueOf(job.getString("problem")), Note.valueOf(job.optString("note", "NONE")),
+                job.optString("pendingUri"), job.optString("pendingFingerprint"), output,
+                job.optLong("worked"));
     }
 }

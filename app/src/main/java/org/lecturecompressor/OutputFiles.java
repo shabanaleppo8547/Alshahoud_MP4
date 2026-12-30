@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.util.function.IntConsumer;
 
 final class OutputFiles {
+    interface Checkpoint { void check() throws IOException; }
+
     static final String SUBFOLDER = "Lecture Compressor";
-    static final long RESERVE = 32L * Planner.MB;
+    static final long RESERVE = 64L * 1_000_000L;
 
     private OutputFiles() {}
 
@@ -29,11 +31,24 @@ final class OutputFiles {
         return new File(context.getNoBackupFilesDir(), "staging");
     }
 
+    /** Per-job folder with finished chunks, kept until the job ends so it can resume. */
+    static File work(Context context, String id) {
+        return new File(context.getNoBackupFilesDir(), "work/" + id);
+    }
+
+    static void deleteTree(File folder) {
+        File[] files = folder.listFiles();
+        if (files != null) {
+            for (File file : files) deleteTree(file);
+        }
+        if (folder.exists() && !folder.delete()) android.util.Log.w("LectureOutput", "Could not delete work file");
+    }
+
     static boolean isLocalDocument(Uri uri) {
         if (!"content".equals(uri.getScheme())) return false;
         return switch (String.valueOf(uri.getAuthority())) {
             case "com.android.externalstorage.documents", "com.android.providers.media.documents",
-                    "com.android.providers.downloads.documents" -> true;
+                    "com.android.providers.downloads.documents", "media" -> true;
             default -> false;
         };
     }
@@ -42,13 +57,17 @@ final class OutputFiles {
         return new StatFs(context.getNoBackupFilesDir().getAbsolutePath()).getAvailableBytes();
     }
 
-    static String mime(Planner.Mode mode) {
-        return mode == Planner.Mode.AUDIO ? "audio/mp4" : "video/mp4";
+    static boolean audioOnly(QueueStore.Job job) {
+        return job.spec().mode == JobSpec.Mode.AUDIO;
+    }
+
+    static String mime(boolean audioOnly) {
+        return audioOnly ? "audio/mp4" : "video/mp4";
     }
 
     static String name(QueueStore.Job job) {
-        String ext = job.options().mode() == Planner.Mode.AUDIO ? ".m4a" : ".mp4";
-        String custom = job.options().name().trim();
+        String ext = audioOnly(job) ? ".m4a" : ".mp4";
+        String custom = job.spec().name.trim();
         String base = custom.isEmpty() ? job.source().name() : custom;
         if (custom.isEmpty()) {
             int dot = base.lastIndexOf('.');
@@ -60,19 +79,21 @@ final class OutputFiles {
         if (base.isEmpty()) base = "lecture";
         int codepoints = base.codePointCount(0, base.length());
         if (codepoints > 48) base = base.substring(0, base.offsetByCodePoints(0, 48));
+        String rendition = job.spec().rendition;
+        if (!rendition.isEmpty()) return base + "-" + rendition + ext;
         return base + (custom.isEmpty() ? "-compressed" : "") + ext;
     }
 
     static Uri create(Context context, QueueStore.Job job) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         String name = name(job);
-        String destination = job.options().destination();
+        String destination = job.spec().destination;
         Uri created;
         if (destination.isEmpty()) {
-            boolean audio = job.options().mode() == Planner.Mode.AUDIO;
+            boolean audio = audioOnly(job);
             ContentValues row = new ContentValues();
             row.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            row.put(MediaStore.MediaColumns.MIME_TYPE, mime(job.options().mode()));
+            row.put(MediaStore.MediaColumns.MIME_TYPE, mime(audio));
             row.put(MediaStore.MediaColumns.RELATIVE_PATH,
                     (audio ? Environment.DIRECTORY_MUSIC : Environment.DIRECTORY_MOVIES) + "/" + SUBFOLDER);
             row.put(MediaStore.MediaColumns.IS_PENDING, 1);
@@ -83,7 +104,7 @@ final class OutputFiles {
             Uri tree = Uri.parse(destination);
             String id = DocumentsContract.getTreeDocumentId(tree);
             Uri directory = DocumentsContract.buildDocumentUriUsingTree(tree, id);
-            created = DocumentsContract.createDocument(resolver, directory, mime(job.options().mode()),
+            created = DocumentsContract.createDocument(resolver, directory, mime(audioOnly(job)),
                     uniqueDocumentName(resolver, tree, id, name));
         }
         if (created == null) throw new IOException("Output could not be created");
@@ -118,7 +139,7 @@ final class OutputFiles {
                 .startsWith("primary:");
     }
 
-    static void copy(Context context, File staging, Uri uri, MediaEngine.Checkpoint checkpoint,
+    static void copy(Context context, File staging, Uri uri, Checkpoint checkpoint,
                      IntConsumer progress) throws IOException {
         long size = staging.length();
         ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(uri, "w");
@@ -155,7 +176,25 @@ final class OutputFiles {
         }
     }
 
+    /**
+     * Identifies a file this app created, so that nothing else is ever deleted. Files in a chosen
+     * folder are known by name (and size and date once finished), because device and inode numbers
+     * of removable storage change after a restart.
+     */
     static String fingerprint(Context context, Uri uri, boolean version) throws IOException {
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            String[] columns = {DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+            try (Cursor row = context.getContentResolver().query(uri, columns, null, null, null)) {
+                if (row == null || !row.moveToFirst() || row.getString(0) == null) {
+                    throw new IOException("File identity unavailable");
+                }
+                return version ? row.getString(0) + "/" + row.getLong(1) + "/" + row.getLong(2)
+                        : row.getString(0);
+            } catch (RuntimeException error) {
+                throw new IOException("File identity unavailable", error);
+            }
+        }
         try (var fd = context.getContentResolver().openFileDescriptor(uri, "r")) {
             if (fd == null) throw new IOException("File identity unavailable");
             var stat = Os.fstat(fd.getFileDescriptor());
@@ -174,15 +213,28 @@ final class OutputFiles {
             try {
                 if (!fingerprint.equals(fingerprint(context, uri, version))) return false;
             } catch (IOException | RuntimeException error) {
-                // An ejected drive can make an existing document look temporarily absent.
-                return false;
+                // Gone already if its folder still answers; an ejected drive does not.
+                return folderReadable(context, uri);
             }
         }
         return delete(context, raw);
     }
 
+    private static boolean folderReadable(Context context, Uri document) {
+        try {
+            Uri folder = DocumentsContract.buildDocumentUriUsingTree(document,
+                    DocumentsContract.getTreeDocumentId(document));
+            try (Cursor row = context.getContentResolver().query(folder,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID}, null, null, null)) {
+                return row != null && row.moveToFirst();
+            }
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
     static void publish(Context context, QueueStore.Job job, Uri uri) throws IOException {
-        if (!job.options().destination().isEmpty()) return;
+        if (!job.spec().destination.isEmpty()) return;
         ContentValues ready = new ContentValues();
         ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
         if (context.getContentResolver().update(uri, ready, null, null) != 1) {

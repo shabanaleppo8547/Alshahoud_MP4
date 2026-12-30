@@ -11,8 +11,10 @@
 
     <application android:name=".LectureApplication" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:fullBackupContent="false"
         android:icon="@drawable/ic_app" android:label="@string/app_name"
-        android:supportsRtl="true" android:theme="@style/AppTheme">
-        <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:exported="true">
+        android:supportsRtl="true" android:enableOnBackInvokedCallback="true" android:theme="@style/AppTheme">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

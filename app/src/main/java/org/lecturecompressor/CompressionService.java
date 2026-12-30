@@ -7,8 +7,13 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -21,47 +26,94 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.transformer.ExportException;
 
+import org.lecturecompressor.engine.Analyzer;
+import org.lecturecompressor.engine.Control;
+import org.lecturecompressor.engine.Encoder;
+import org.lecturecompressor.engine.Ffmpeg;
+import org.lecturecompressor.engine.MediaInfo;
+import org.lecturecompressor.engine.Recipe;
+import org.lecturecompressor.engine.Strategy;
+
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 
+import static org.lecturecompressor.QueueStore.Job;
+import static org.lecturecompressor.QueueStore.Note;
 import static org.lecturecompressor.QueueStore.Problem;
 import static org.lecturecompressor.QueueStore.State;
 
+/**
+ * Processes the queue one video at a time in a foreground service. Encoding happens in chunks, so
+ * a job stopped by the system, the daily foreground time limit or a reboot continues where it was.
+ */
 @OptIn(markerClass = UnstableApi.class)
 public final class CompressionService extends Service {
     static final String ACTION_CANCEL = "org.lecturecompressor.CANCEL";
+    static final String ACTION_PAUSE = "org.lecturecompressor.PAUSE";
+    static final String ACTION_RESUME = "org.lecturecompressor.RESUME";
     static final String EXTRA_JOB = "job";
     private static final String CHANNEL = "exports";
     private static final int NOTIFICATION = 37;
+    /** Longest piece encoded in one go; device tests shorten it to exercise resuming. */
+    static int chunkSeconds = 120;
     private static final Object RECOVERY_LOCK = new Object();
+
+    /** The running job's controls, visible to the screens in this process. */
+    private static volatile Running running;
+
+    private static final class Running {
+        final String id;
+        final Control control = new Control();
+        volatile boolean cancelRequested;
+        /** False while the phone's own encoder runs, which cannot be frozen. */
+        volatile boolean holdable = true;
+        PowerManager.WakeLock wake;
+        Running(String id) { this.id = id; }
+
+        /**
+         * The processor may sleep while the user or a low battery holds the job. Heat holds keep
+         * it awake so that the job notices when the phone has cooled.
+         */
+        synchronized void syncWake() {
+            if (wake == null) return;
+            var holds = control.holds();
+            boolean idle = holds.contains(Control.Hold.USER) || holds.contains(Control.Hold.BATTERY);
+            if (idle && wake.isHeld()) wake.release();
+            else if (!idle && !wake.isHeld()) wake.acquire(12 * 60 * 60 * 1000L);
+        }
+
+        synchronized void releaseWake() {
+            if (wake != null && wake.isHeld()) wake.release();
+            wake = null;
+        }
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private QueueStore queue;
     private PowerManager power;
     private NotificationManager notifications;
+    private PowerManager.OnThermalStatusChangedListener thermal;
     private int lastStart;
-    private boolean running;
+    private boolean draining;
     private volatile boolean stopping;
-    private volatile Ticket ticket;
-
-    private static final class Ticket {
-        final String id;
-        private final AtomicInteger state = new AtomicInteger();
-        Ticket(String id) { this.id = id; }
-        void cancel() { state.compareAndSet(0, 1); }
-        boolean cancelled() { return state.get() == 1; }
-        boolean commit() { return state.compareAndSet(0, 2); }
-    }
 
     private static final class ExportProblem extends IOException {
         final Problem problem;
+        final State state;
         ExportProblem(Problem problem) {
+            this(State.FAILED, problem);
+        }
+        ExportProblem(State state, Problem problem) {
             super(problem.name());
             this.problem = problem;
+            this.state = state;
         }
     }
 
@@ -74,14 +126,30 @@ public final class CompressionService extends Service {
                 .setAction(ACTION_CANCEL).putExtra(EXTRA_JOB, id));
     }
 
+    /** Pausing keeps the encoder alive but frozen; nothing is lost. */
+    static void pause(boolean paused) {
+        var current = running;
+        if (current == null || paused && !current.holdable) return;
+        current.control.hold(Control.Hold.USER, paused);
+        current.syncWake();
+    }
+
+    /** Why the running job is waiting: empty when it is not. */
+    static java.util.EnumSet<Control.Hold> holds() {
+        var current = running;
+        return current == null ? java.util.EnumSet.noneOf(Control.Hold.class) : current.control.holds();
+    }
+
+    static boolean busy() { return running != null; }
+
+    /** Puts interrupted jobs back in line and removes leftovers of finished ones. */
     static void recover(Context context, QueueStore queue) throws IOException {
         synchronized (RECOVERY_LOCK) {
+            if (running != null) return;
             File[] files = OutputFiles.staging(context).listFiles();
             if (files != null) {
                 for (File path : files) {
-                    if (path.getName().endsWith(".mp4") && !path.delete()) {
-                        Log.w("LectureExport", "Could not remove staging file");
-                    }
+                    if (!path.delete()) Log.w("LectureExport", "Could not remove staging file");
                 }
             }
             for (var job : queue.jobs()) {
@@ -91,7 +159,7 @@ public final class CompressionService extends Service {
                         Uri uri = Uri.parse(out.uri());
                         if (out.fingerprint().equals(OutputFiles.fingerprint(context, uri, true))) {
                             OutputFiles.publish(context, job, uri);
-                            queue.change(job.id(), State.COMPLETE, Problem.NONE, "", out);
+                            queue.update(job.id(), old -> old.with(State.COMPLETE, Problem.NONE).withPending("", ""));
                             continue;
                         }
                     } catch (IOException | RuntimeException error) {
@@ -100,10 +168,23 @@ public final class CompressionService extends Service {
                 }
                 boolean deleted = OutputFiles.deleteOwned(context, job.pendingUri(),
                         job.pendingFingerprint(), false);
-                if (job.state().active() || !job.pendingUri().isEmpty() && deleted) {
-                    queue.change(job.id(), job.state().active() ? State.FAILED : job.state(),
-                            job.state().active() ? Problem.INTERRUPTED : job.problem(),
-                            deleted ? "" : job.pendingUri(), job.output());
+                if (job.state().active()) {
+                    queue.update(job.id(), old -> {
+                        var next = old.with(State.WAITING, Problem.NONE).withNote(Note.RESUMED).withOutput(null);
+                        return deleted ? next.withPending("", "") : next;
+                    });
+                } else if (!job.pendingUri().isEmpty() && deleted) {
+                    queue.update(job.id(), old -> old.withPending("", ""));
+                }
+            }
+            // Work folders only matter while their job can still run.
+            File[] folders = new File(context.getNoBackupFilesDir(), "work").listFiles();
+            if (folders != null) {
+                for (File folder : folders) {
+                    var job = queue.find(folder.getName());
+                    if (job == null || !job.state().pending() && job.state() != State.FAILED) {
+                        OutputFiles.deleteTree(folder);
+                    }
                 }
             }
         }
@@ -116,56 +197,116 @@ public final class CompressionService extends Service {
         notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL,
                 UiLocale.context(this).getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW));
+        thermal = status -> applyThermal(status);
+        power.addThermalStatusListener(thermal);
     }
+
+    private void applyThermal(int status) {
+        var current = running;
+        if (current == null || !current.holdable) return;
+        if (status >= PowerManager.THERMAL_STATUS_SEVERE) current.control.hold(Control.Hold.HEAT, true);
+        else if (status <= PowerManager.THERMAL_STATUS_MODERATE) current.control.hold(Control.Hold.HEAT, false);
+    }
+
+    /** Below 10% and not charging, the job waits instead of draining the phone. */
+    private void applyBattery() {
+        var current = running;
+        if (current == null || !current.holdable) return;
+        var status = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (status == null) return;
+        int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        boolean plugged = status.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        if (level < 0 || scale <= 0) return;
+        double share = (double) level / scale;
+        if (plugged || share >= 0.15) current.control.hold(Control.Hold.BATTERY, false);
+        else if (share < 0.10) current.control.hold(Control.Hold.BATTERY, true);
+    }
+
+    private final Runnable watch = new Runnable() {
+        @Override public void run() {
+            applyBattery();
+            applyThermal(power.getCurrentThermalStatus());
+            var current = running;
+            if (current != null) {
+                current.syncWake();
+                if (!current.control.holds().isEmpty()) refreshNotification();
+            }
+            main.postDelayed(this, 15_000);
+        }
+    };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         lastStart = startId;
-        if (intent != null && ACTION_CANCEL.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_CANCEL.equals(action)) {
             String id = intent.getStringExtra(EXTRA_JOB);
-            Ticket current = ticket;
-            if (current != null && current.id.equals(id)) current.cancel();
-            if (!running) stopSelf(startId);
+            var current = running;
+            if (current != null && current.id.equals(id)) {
+                current.cancelRequested = true;
+                current.control.cancel();
+            } else {
+                try {
+                    queue.cancelWaiting(id);
+                } catch (IOException error) {
+                    Log.e("LectureExport", "Could not cancel", error);
+                }
+            }
+            if (!draining) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (ACTION_PAUSE.equals(action) || ACTION_RESUME.equals(action)) {
+            pause(ACTION_PAUSE.equals(action));
+            refreshNotification();
+            if (!draining) stopSelf(startId);
             return START_NOT_STICKY;
         }
         if (stopping) {
+            // A started foreground service must show itself before it may stop.
+            goForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        try {
-            startForeground(NOTIFICATION, notification(null, State.PREPARING, -1, -1),
-                    Build.VERSION.SDK_INT >= 35 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-                            : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } catch (IllegalStateException | SecurityException error) {
-            Log.e("LectureExport", "Foreground processing unavailable", error);
-            var waiting = queue.firstWaiting();
-            if (waiting != null) {
-                try {
-                    queue.change(waiting.id(), State.FAILED, Problem.SYSTEM, waiting.pendingUri(), null);
-                } catch (IOException storeError) {
-                    Log.e("LectureExport", "Could not save foreground failure", storeError);
-                }
-            }
+        // Android 15 has a separate daily allowance for each type: fall back to the second one.
+        if (!goForeground(Build.VERSION.SDK_INT >= 35 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                && !(Build.VERSION.SDK_INT >= 35
+                && goForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))) {
+            // Includes the daily time limit: jobs stay queued for later.
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        if (!running) {
-            running = true;
+        if (!draining) {
+            draining = true;
+            main.post(watch);
             worker.execute(this::drain);
         }
         return START_NOT_STICKY;
+    }
+
+    private boolean goForeground(int type) {
+        try {
+            startForeground(NOTIFICATION, notification(null, null), type);
+            return true;
+        } catch (IllegalStateException | SecurityException error) {
+            Log.e("LectureExport", "Foreground processing unavailable", error);
+            return false;
+        }
     }
 
     private void drain() {
         boolean readFailed = false;
         try {
             synchronized (RECOVERY_LOCK) {
-                if (stopping) return;
                 recover(this, queue);
-                QueueStore.Job job;
-                while (!stopping && (job = queue.firstWaiting()) != null) {
-                    if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL) break;
-                    export(job);
-                }
+            }
+            Job job;
+            while (!stopping && (job = queue.firstWaiting()) != null) {
+                // A service stopped a moment ago may still be winding its job down.
+                while (running != null && !stopping) SystemClock.sleep(200);
+                if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL) break;
+                process(job);
             }
         } catch (IOException error) {
             readFailed = true;
@@ -173,12 +314,13 @@ public final class CompressionService extends Service {
         } finally {
             boolean failed = readFailed;
             main.post(() -> {
-                running = false;
+                draining = false;
                 if (!failed && !stopping && queue.firstWaiting() != null
                         && power.getCurrentThermalStatus() < PowerManager.THERMAL_STATUS_CRITICAL) {
-                    running = true;
+                    draining = true;
                     worker.execute(this::drain);
                 } else {
+                    main.removeCallbacks(watch);
                     stopForeground(STOP_FOREGROUND_REMOVE);
                     stopSelf(lastStart);
                 }
@@ -186,244 +328,403 @@ public final class CompressionService extends Service {
         }
     }
 
-    private void export(QueueStore.Job job) throws IOException {
-        var current = new Ticket(job.id());
-        ticket = current;
-        if (!queue.claim(job.id())) {
-            ticket = null;
+    private void process(Job first) throws IOException {
+        var current = new Running(first.id());
+        synchronized (RECOVERY_LOCK) {
+            running = current;
+        }
+        if (!queue.claim(first.id())) {
+            running = null;
             return;
         }
-        File staging = new File(OutputFiles.staging(this), job.id() + ".mp4");
-        String pending = job.pendingUri();
-        String pendingFingerprint = job.pendingFingerprint();
-        boolean saved = false;
-        Problem stageError = Problem.SOURCE;
-        State finalState = State.FAILED;
-        Problem failure = Problem.SOURCE;
+        String id = first.id();
+        File staging = new File(OutputFiles.staging(this), id + ".mp4");
+        File work = OutputFiles.work(this, id);
         long started = SystemClock.elapsedRealtime();
-        PowerManager.WakeLock wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                "LectureCompressor:export");
+        Problem stage = Problem.SOURCE;
+        State finalState = State.FAILED;
+        Problem failure;
+        boolean saved = false;
+        boolean keepWork = false;
+        current.wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LectureCompressor:export");
+        current.wake.setReferenceCounted(false);
         try {
-            wake.acquire(6 * 60 * 60 * 1000L);
-            checkpoint(current, false);
-            update(job, State.PREPARING, -1, -1);
-            if (!pending.isEmpty()) {
-                stageError = Problem.SAVE;
-                if (!OutputFiles.deleteOwned(this, pending, pendingFingerprint, false)) {
-                    throw new IOException("Prior output needs cleanup");
+            current.syncWake();
+            applyThermal(power.getCurrentThermalStatus());
+            applyBattery();
+            current.control.check();
+            report(id, State.PREPARING, -1, -1, 0);
+
+            Job job = queue.find(id);
+            if (!job.pendingUri().isEmpty()) {
+                // A leftover that cannot be identified stays where it is; a new file gets a new name.
+                if (!OutputFiles.deleteOwned(this, job.pendingUri(), job.pendingFingerprint(), false)) {
+                    Log.w("LectureExport", "Leaving an unidentified partial file in place");
                 }
-                pending = "";
-                pendingFingerprint = "";
-                queue.change(job.id(), State.PREPARING, Problem.NONE, pending, null);
+                job = queue.update(id, old -> old.withPending("", ""));
             }
-            stageError = Problem.SOURCE;
-            try (var source = getContentResolver().openFileDescriptor(Uri.parse(job.input()), "r")) {
-                if (source == null) throw new IOException("Input unavailable");
-                long currentBytes = source.getStatSize();
-                if (currentBytes > 0 && job.source().bytes() > 0 && currentBytes != job.source().bytes()) {
-                    throw new IOException("Input size changed after analysis");
-                }
+            stage = Problem.SOURCE;
+            Uri input = Uri.parse(job.input());
+            long bytes = Engines.size(this, input);
+            if (bytes > 0 && job.source().bytes() > 0 && bytes != job.source().bytes()) {
+                throw new IOException("Input changed after it was picked");
             }
-            var plan = Planner.plan(job.source(), job.options(), VideoInspector.hasHardwareHevc());
-            stageError = Problem.SPACE;
-            long estimate = plan.estimatedBytes();
-            if (OutputFiles.free(this) < requiredBytes(estimate, job.options().destination())) throw new ExportProblem(Problem.SPACE);
+            var ffmpeg = new AndroidFfmpeg(this, input);
+            var info = MediaInfo.probe(ffmpeg, current.control);
             if (!staging.getParentFile().isDirectory() && !staging.getParentFile().mkdirs()) {
                 throw new IOException("Staging folder unavailable");
             }
-            stageError = Problem.CODEC;
-            queue.change(job.id(), State.ENCODING, Problem.NONE, "", null);
-            UpdateProgress encoding = new UpdateProgress(job, State.ENCODING, true);
-            encoding.percent(-1);
-            try (MediaEngine engine = new MediaEngine(this)) {
-                encode(engine, job, plan, staging, current, encoding);
+            JobSpec spec = job.spec();
+            List<double[]> ranges = spec.ranges(info.durationMs());
+
+            stage = Problem.CODEC;
+            var plan = job.plan();
+            if (plan == null && spec.mode != JobSpec.Mode.FAST && spec.mode != JobSpec.Mode.AUDIO) {
+                queue.update(id, old -> old.with(State.ANALYZING, Problem.NONE));
+                report(id, State.ANALYZING, 0, -1, 0);
+                var features = Analyzer.analyze(ffmpeg, current.control, info, 10);
+                var strategy = new Strategy(ffmpeg, current.control, new File(work, "trials"),
+                        Engines.device());
+                var made = strategy.plan(info, features, Requests.of(spec, ranges), job.source().bytes(),
+                        share -> report(id, State.ANALYZING, (int) (share * 100), -1, 0));
+                job = queue.update(id, old -> old.withPlan(made));
+                plan = made;
             }
-            checkpoint(current, true);
-            stageError = Problem.OUTPUT;
-            var verified = MediaEngine.verify(staging, plan);
-            if (plan.video() && job.options().codec() != Planner.Codec.SMART
-                    && !plan.videoMime().equals(verified.mime())) throw new ExportProblem(Problem.CODEC);
+            if (plan != null && plan.notWorth() && !spec.allowLarger && spec.mode != JobSpec.Mode.LOSSLESS) {
+                throw new ExportProblem(State.SKIPPED, Problem.NOT_WORTH);
+            }
+
+            stage = Problem.SPACE;
+            long expected = plan != null ? plan.bytes() : Requests.fastBytes(this, job.source(), spec);
+            if (OutputFiles.free(this) < requiredBytes(expected, spec.destination)) {
+                throw new ExportProblem(Problem.SPACE);
+            }
+
+            stage = Problem.CODEC;
+            queue.update(id, old -> old.with(State.ENCODING, Problem.NONE));
+            var meter = new Meter(id, work, expected, job.workedMs());
+            meter.accept(0);
+            String mime = null;
+            if (spec.mode == JobSpec.Mode.FAST) {
+                hardware(job, info, ranges, staging, current, meter);
+                mime = null;
+            } else {
+                if (spec.mode == JobSpec.Mode.AUDIO) {
+                    int kbps = info.audioCopyable() && spec.audioKbps == 0 ? 0
+                            : spec.audioKbps > 0 ? spec.audioKbps : 192;
+                    new Encoder(ffmpeg, current.control, work, info)
+                            .run(new Encoder.Job(ranges, null, true, kbps, chunkSeconds), staging, meter::accept);
+                } else {
+                    var recipe = plan.recipe();
+                    keepOnly(work, recipe, ranges);
+                    try {
+                        new Encoder(ffmpeg, current.control, work, info).run(new Encoder.Job(ranges, recipe,
+                                        plan.audio() != Strategy.Audio.NONE, plan.audioKbps(), chunkSeconds),
+                                staging, meter::accept);
+                    } catch (Ffmpeg.Failure crash) {
+                        // The software encoder died (not a full disk): fall back to the phone's own
+                        // encoder rather than losing the job. Lossless has no such fallback.
+                        if (OutputFiles.free(this) < OutputFiles.RESERVE || recipe.lossless()
+                                || recipe.tenBit()) throw crash;
+                        Log.w("LectureExport", "Software encoder failed, using the hardware encoder: "
+                                + crash.getMessage());
+                        job = queue.update(id, old -> old.withNote(Note.HARDWARE_FALLBACK));
+                        if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
+                        hardware(job, info, ranges, staging, current, meter);
+                    }
+                }
+            }
+            current.control.check();
+
+            stage = Problem.OUTPUT;
+            var verified = inspect(staging, spec.mode == JobSpec.Mode.AUDIO);
             long size = staging.length();
-            if (job.source().bytes() > 0 && size >= job.source().bytes() && !job.allowLarger()) {
-                throw new ExportProblem(Problem.LARGER);
+            long sourceShare = job.source().bytes() > 0 ? Math.round(job.source().bytes()
+                    * ranges.stream().mapToDouble(r -> r[1] - r[0]).sum() / (info.durationMs() / 1000.0)) : 0;
+            if (spec.mode != JobSpec.Mode.AUDIO && spec.mode != JobSpec.Mode.LOSSLESS && sourceShare > 0
+                    && size >= sourceShare && !spec.allowLarger) {
+                throw new ExportProblem(State.SKIPPED, Problem.LARGER);
             }
-            if (OutputFiles.sameVolume(job.options().destination())
+            if (OutputFiles.sameVolume(spec.destination)
                     && OutputFiles.free(this) < size + OutputFiles.RESERVE) throw new ExportProblem(Problem.SPACE);
 
-            stageError = Problem.SAVE;
-            queue.change(job.id(), State.SAVING, Problem.NONE, "", null);
-            UpdateProgress saving = new UpdateProgress(job, State.SAVING, false);
-            saving.percent(0);
+            stage = Problem.SAVE;
+            job = queue.update(id, old -> old.with(State.SAVING, Problem.NONE));
+            report(id, State.SAVING, 0, -1, size);
             Uri destination = OutputFiles.create(this, job);
-            pending = destination.toString();
+            String pending = destination.toString();
             // A MediaStore row can exist before its backing file is opened for writing.
-            pendingFingerprint = job.options().destination().isEmpty() ? ""
+            String fingerprint = spec.destination.isEmpty() ? ""
                     : OutputFiles.fingerprint(this, destination, false);
-            queue.recordPending(job.id(), pending, pendingFingerprint);
-            OutputFiles.copy(this, staging, destination, () -> checkpoint(current, true), saving::percent);
-            checkpoint(current, false);
-            if (!current.commit()) throw new ExportProblem(Problem.SYSTEM);
+            job = queue.update(id, old -> old.withPending(pending, fingerprint));
+            OutputFiles.copy(this, staging, destination, current.control::check,
+                    percent -> report(id, State.SAVING, percent, -1, size));
             var output = new QueueStore.Output(pending, OutputFiles.displayName(this, destination,
-                    OutputFiles.name(job)), size, verified.width(), verified.height(), verified.durationMs(),
-                    verified.mime(), SystemClock.elapsedRealtime() - started,
+                    OutputFiles.name(job)), size, verified.width, verified.height, verified.durationMs,
+                    verified.mime, job.workedMs() + SystemClock.elapsedRealtime() - started,
                     OutputFiles.fingerprint(this, destination, true));
-            queue.change(job.id(), State.FINALIZING, Problem.NONE, pending, output);
+            job = queue.update(id, old -> old.with(State.FINALIZING, Problem.NONE).withOutput(output));
             OutputFiles.publish(this, job, destination);
-            queue.change(job.id(), State.COMPLETE, Problem.NONE, "", output);
+            queue.update(id, old -> old.with(State.COMPLETE, Problem.NONE).withPending("", ""));
             saved = true;
         } catch (ExportProblem known) {
             failure = known.problem;
+            finalState = known.state;
+            end(current, id, finalState, failure);
+        } catch (Strategy.Unsupported unsupported) {
+            failure = switch (unsupported.reason) {
+                case "hdr" -> Problem.HDR;
+                case "target" -> Problem.TARGET;
+                default -> Problem.CODEC;
+            };
+            end(current, id, State.FAILED, failure);
+        } catch (Control.Cancelled cancelled) {
+            if (current.cancelRequested) {
+                end(current, id, State.CANCELLED, Problem.NONE);
+            } else {
+                // The system is stopping the service: leave the job in line with its chunks.
+                keepWork = true;
+                queue.update(id, old -> old.with(State.WAITING, Problem.NONE).withNote(Note.RESUMED)
+                        .withWorked(old.workedMs() + SystemClock.elapsedRealtime() - started));
+            }
         } catch (IOException | ExportException | RuntimeException error) {
-            failure = OutputFiles.free(this) < OutputFiles.RESERVE ? Problem.SPACE : stageError;
-            Log.w("LectureExport", "Export failed at " + stageError + " (" + error.getClass().getSimpleName()
-                    + (error instanceof ExportException e ? ": " + e.getErrorCodeName() : "") + ")");
+            failure = OutputFiles.free(this) < OutputFiles.RESERVE ? Problem.SPACE : stage;
+            Log.w("LectureExport", "Export failed at " + stage + ": " + error.getClass().getSimpleName()
+                    + (error instanceof Ffmpeg.Failure f ? " " + f.exitCode + " " + f.log : ""), error);
+            // Keep finished chunks so that "retry" does not start over.
+            keepWork = failure == Problem.SPACE || failure == Problem.SAVE || failure == Problem.CODEC;
+            end(current, id, current.cancelRequested ? State.CANCELLED : State.FAILED,
+                    current.cancelRequested ? Problem.NONE : failure);
         } finally {
-            if (wake.isHeld()) wake.release();
+            current.releaseWake();
             if (staging.exists() && !staging.delete()) Log.w("LectureExport", "Could not delete staged export");
-            try {
-                if (!saved) {
-                    if (current.cancelled()) {
-                        finalState = State.CANCELLED;
-                        failure = Problem.NONE;
-                    } else if (stopping) {
-                        failure = Problem.SYSTEM;
-                    }
-                    if (OutputFiles.deleteOwned(this, pending, pendingFingerprint, false)) pending = "";
-                    queue.change(job.id(), finalState, failure, pending, null);
+            if (!keepWork || saved) OutputFiles.deleteTree(work);
+            synchronized (RECOVERY_LOCK) {
+                if (running == current) {
+                    queue.clearProgress();
+                    running = null;
                 }
-            } finally {
-                queue.progress("", -1, -1);
-                ticket = null;
             }
         }
     }
 
-    private void encode(MediaEngine engine, QueueStore.Job job, Planner.Plan plan, File staging,
-                        Ticket current, UpdateProgress progress) throws IOException, ExportException {
-        MediaEngine.Checkpoint check = () -> checkpoint(current, true);
-        String mime = plan.videoMime();
+    /** Records an unsuccessful end and removes the partly written destination file. */
+    private void end(Running current, String id, State state, Problem problem) {
+        var job = queue.find(id);
+        if (job == null) return;
+        // Free the space the failed attempt took before saving the queue needs some of it.
+        File staged = new File(OutputFiles.staging(this), id + ".mp4");
+        if (staged.exists() && !staged.delete()) Log.w("LectureExport", "Could not delete staged export");
+        File[] partial = OutputFiles.work(this, id).listFiles((folder, name) -> name.endsWith(".part"));
+        if (partial != null) {
+            for (File file : partial) OutputFiles.deleteTree(file);
+        }
+        OutputFiles.deleteTree(new File(OutputFiles.work(this, id), "trials"));
+        boolean removed = OutputFiles.deleteOwned(this, job.pendingUri(), job.pendingFingerprint(), false);
+        queue.updateOrKeep(id, old -> {
+            var next = old.with(state, problem).withOutput(null);
+            return removed ? next.withPending("", "") : next;
+        });
+    }
+
+    /** Chunks made with other settings or ranges cannot be joined with new ones. */
+    private static void keepOnly(File work, Recipe recipe, List<double[]> ranges) throws IOException {
+        var key = new StringBuilder(recipe.toString());
+        for (var range : ranges) key.append(';').append(range[0]).append('-').append(range[1]);
+        File marker = new File(work, "settings");
+        String previous = "";
+        if (marker.isFile()) {
+            previous = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
+        }
+        if (!previous.equals(key.toString())) {
+            OutputFiles.deleteTree(work);
+            if (!work.isDirectory() && !work.mkdirs()) throw new IOException("Work folder unavailable");
+            try (var out = new FileOutputStream(marker)) {
+                out.write(key.toString().getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+        }
+    }
+
+    private void hardware(Job job, MediaInfo info, List<double[]> ranges, File staging, Running current,
+                          Meter meter) throws IOException, ExportException {
+        var request = Requests.hardware(this, job, info, ranges);
+        current.holdable = false;
+        for (var hold : Control.Hold.values()) current.control.hold(hold, false);
+        current.syncWake();
         try {
-            engine.export(job, plan, staging, false, mime, check, progress::percent);
+            HardwareExport.run(this, request, staging, current.control, percent -> meter.accept(percent / 100.0));
         } catch (ExportException error) {
-            if (!plan.video() || !MediaEngine.encoderFailure(error)) throw error;
-            if (job.options().targetMB() > 0) {
-                check.check();
-                if (staging.exists() && !staging.delete()) throw new IOException("Could not replace attempt");
-                progress.restart();
-                try {
-                    engine.export(job, plan, staging, false, mime, false, check, progress::percent);
-                    return;
-                } catch (ExportException variableRateError) {
-                    if (!MediaEngine.encoderFailure(variableRateError)) throw variableRateError;
+            boolean encoder = error.errorCode >= 4001 && error.errorCode <= 4003;
+            if (!encoder || request.videoMime().equals("video/avc") || request.hdr()) throw error;
+            if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
+            var h264 = new HardwareExport.Request(request.input(), "video/avc", request.width(),
+                    request.height(), request.sourceWidth(), request.sourceHeight(), request.videoBps(),
+                    request.audio(), request.audioKbps(), request.video(), false, request.durationMs(),
+                    request.ranges());
+            HardwareExport.run(this, h264, staging, current.control, percent -> meter.accept(percent / 100.0));
+        }
+    }
+
+    private record Verified(int width, int height, long durationMs, String mime) {}
+
+    /** Reads the staged file back with Android's own parser, as players on this phone will. */
+    private static Verified inspect(File file, boolean audioOnly) throws IOException {
+        if (file.length() == 0) throw new IOException("No output");
+        var extractor = new MediaExtractor();
+        try (var metadata = new MediaMetadataRetriever()) {
+            extractor.setDataSource(file.getAbsolutePath());
+            String mime = null;
+            int width = 0;
+            int height = 0;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat format = extractor.getTrackFormat(i);
+                String type = format.getString(MediaFormat.KEY_MIME);
+                if (type != null && type.startsWith(audioOnly ? "audio/" : "video/")) {
+                    mime = type;
+                    if (!audioOnly) {
+                        width = format.getInteger(MediaFormat.KEY_WIDTH, 0);
+                        height = format.getInteger(MediaFormat.KEY_HEIGHT, 0);
+                    }
                 }
             }
-            boolean software = MediaEngine.hasSoftwareEncoder(mime);
-            if (!software && (job.options().codec() != Planner.Codec.SMART || Planner.AVC.equals(mime))) {
-                throw error;
+            if (mime == null) throw new IOException("Output has no " + (audioOnly ? "sound" : "picture"));
+            metadata.setDataSource(file.getAbsolutePath());
+            String rotation = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            if ("90".equals(rotation) || "270".equals(rotation)) {
+                int swap = width;
+                width = height;
+                height = swap;
             }
-            check.check();
-            if (staging.exists() && !staging.delete()) throw new IOException("Could not replace attempt");
-            progress.restart();
-            String fallback = software ? mime : Planner.AVC;
-            try {
-                engine.export(job, plan, staging, software, fallback, false, check, progress::percent);
-            } catch (ExportException retry) {
-                if (!software || job.options().codec() != Planner.Codec.SMART || Planner.AVC.equals(mime)
-                        || !MediaEngine.encoderFailure(retry)) throw retry;
-                check.check();
-                if (staging.exists() && !staging.delete()) throw new IOException("Could not replace attempt");
-                progress.restart();
-                engine.export(job, plan, staging, false, Planner.AVC, false, check, progress::percent);
-            }
+            String duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            long ms = duration == null ? 0 : Long.parseLong(duration);
+            if (ms <= 0) throw new IOException("Output has no duration");
+            return new Verified(width, height, ms, mime);
+        } catch (RuntimeException error) {
+            throw new IOException("Export could not be read", error);
+        } finally {
+            extractor.release();
         }
     }
 
-    static long requiredBytes(long estimate, String destination) {
-        double copies = OutputFiles.sameVolume(destination) ? 2.20 : 1.10;
-        return Math.max(OutputFiles.RESERVE * 2, Math.round(estimate * copies) + OutputFiles.RESERVE);
-    }
+    /** Turns encoder progress into percent, time left and size written. */
+    private final class Meter {
+        private final String id;
+        private final File work;
+        private final long expected;
+        private long started = -1;
+        private double from;
+        private long last;
 
-    private void checkpoint(Ticket current, boolean checkSpace) throws ExportProblem {
-        if (stopping || current.cancelled()) throw new ExportProblem(Problem.SYSTEM);
-        if (power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_CRITICAL) {
-            throw new ExportProblem(Problem.HEAT);
-        }
-        if (checkSpace && OutputFiles.free(this) < OutputFiles.RESERVE) throw new ExportProblem(Problem.SPACE);
-    }
-
-    private final class UpdateProgress {
-        private final QueueStore.Job job;
-        private final State phase;
-        private final boolean eta;
-        private long last = 0;
-        private long started = SystemClock.elapsedRealtime();
-
-        UpdateProgress(QueueStore.Job job, State phase, boolean eta) {
-            this.job = job;
-            this.phase = phase;
-            this.eta = eta;
+        Meter(String id, File work, long expected, long workedMs) {
+            this.id = id;
+            this.work = work;
+            this.expected = expected;
         }
 
-        synchronized void restart() {
-            started = SystemClock.elapsedRealtime();
-            last = 0;
-            percent(-1);
-        }
-
-        synchronized void percent(int value) {
+        synchronized void accept(double share) {
             long now = SystemClock.elapsedRealtime();
-            if (value > 0 && value < 100 && now - last < 850) return;
+            var holds = holds();
+            if (!holds.isEmpty()) started = -1;
+            if (share < 1 && now - last < 800) return;
             last = now;
-            long estimate = eta && value >= 4 && now - started > 3500
-                    ? (now - started) * (100 - value) / value : -1;
-            update(job, phase, value, estimate);
+            if (started < 0) {
+                started = now;
+                from = share;
+            }
+            long remaining = share - from > 0.02 && now - started > 4000
+                    ? Math.round((now - started) * (1 - share) / (share - from)) : -1;
+            long written = 0;
+            File[] files = work.listFiles();
+            if (files != null) {
+                for (File file : files) {
+                    if (file.getName().startsWith("v")) written += file.length();
+                }
+            }
+            report(id, State.ENCODING, (int) Math.min(100, share * 100), remaining,
+                    written > 0 ? written : expected > 0 ? Math.round(expected * share) : 0);
         }
     }
 
-    private void update(QueueStore.Job job, State phase, int percent, long estimate) {
-        queue.progress(job.id(), percent, estimate);
+    private void report(String id, State phase, int percent, long remaining, long bytes) {
+        queue.progress(new QueueStore.Progress(id, phase, percent, remaining, bytes));
+        refreshNotification();
+    }
+
+    private void refreshNotification() {
+        var progress = queue.progress();
+        var job = queue.find(progress.id());
+        if (job == null || stopping) return;
         try {
-            if (!stopping) notifications.notify(NOTIFICATION, notification(job, phase, percent, estimate));
+            notifications.notify(NOTIFICATION, notification(job, progress));
         } catch (RuntimeException failure) {
             Log.w("LectureExport", "Progress notification unavailable");
         }
     }
 
-    private Notification notification(QueueStore.Job job, State phase, int percent, long estimate) {
+    private Notification notification(Job job, QueueStore.Progress progress) {
         Context local = UiLocale.context(this);
         var open = new Intent(this, MainActivity.class).putExtra("open_queue", true)
                 .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        var holds = holds();
+        String text = local.getString(UiLocale.state(progress == null ? State.PREPARING : progress.phase()));
+        if (!holds.isEmpty()) text = local.getString(UiLocale.hold(holds));
+        if (progress != null && progress.percent() >= 0) text += " · " + UiLocale.percent(local, progress.percent());
+        if (progress != null && progress.remainingMs() >= 0 && holds.isEmpty()) {
+            text += " · " + local.getString(R.string.eta, UiLocale.duration(progress.remainingMs()));
+        }
+        if (progress != null && progress.bytes() > 0) text += " · " + UiLocale.bytes(local, progress.bytes());
         var builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(local.getText(R.string.app_name))
-                .setContentText(local.getString(UiLocale.state(phase))
-                        + (percent < 0 ? "" : " · " + UiLocale.percent(local, percent))
-                        + (estimate < 0 ? "" : " · " + UiLocale.duration(estimate)))
+                .setContentText(text)
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE
                         | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setCategory(Notification.CATEGORY_PROGRESS).setOngoing(true).setOnlyAlertOnce(true)
-                .setProgress(100, Math.max(0, percent), percent < 0);
+                .setProgress(100, progress == null ? 0 : Math.max(0, progress.percent()),
+                        progress == null || progress.percent() < 0);
         if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         if (job != null) {
-            builder.addAction(new Notification.Action.Builder(
-                    null, local.getText(R.string.cancel),
-                    PendingIntent.getService(this, 1,
-                            new Intent(this, CompressionService.class).setAction(ACTION_CANCEL)
-                                    .setData(Uri.parse("lecture://cancel/" + job.id()))
-                                    .putExtra(EXTRA_JOB, job.id()), PendingIntent.FLAG_IMMUTABLE)).build());
+            boolean paused = holds.contains(Control.Hold.USER);
+            // The phone's own encoder cannot be frozen, so the fast method offers no pause.
+            if (job.spec().mode != JobSpec.Mode.FAST && job.note() != Note.HARDWARE_FALLBACK) {
+                builder.addAction(action(local.getText(paused ? R.string.resume : R.string.pause),
+                        paused ? ACTION_RESUME : ACTION_PAUSE, job.id(), 2));
+            }
+            builder.addAction(action(local.getText(R.string.cancel), ACTION_CANCEL, job.id(), 1));
         }
         return builder.build();
     }
 
+    private Notification.Action action(CharSequence title, String action, String id, int request) {
+        return new Notification.Action.Builder(null, title, PendingIntent.getService(this, request,
+                new Intent(this, CompressionService.class).setAction(action)
+                        .setData(Uri.parse("lecture://job/" + id)).putExtra(EXTRA_JOB, id),
+                PendingIntent.FLAG_IMMUTABLE)).build();
+    }
+
+    static long requiredBytes(long estimate, String destination) {
+        // Chunks and the joined file coexist, plus the copy at the destination on the same volume.
+        double copies = OutputFiles.sameVolume(destination) ? 3.3 : 2.2;
+        return Math.max(OutputFiles.RESERVE * 2, Math.round(estimate * copies) + OutputFiles.RESERVE);
+    }
+
+    /** Android 15 limits media processing to six hours a day; finished chunks are kept. */
     @Override public void onTimeout(int startId, int fgsType) {
         stopping = true;
+        var current = running;
+        if (current != null) current.control.cancel();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
     @Override public void onDestroy() {
         stopping = true;
+        main.removeCallbacks(watch);
+        power.removeThermalStatusListener(thermal);
+        var current = running;
+        if (current != null) current.control.cancel();
         worker.shutdown();
         super.onDestroy();
     }

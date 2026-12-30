@@ -1,0 +1,141 @@
+package org.lecturecompressor.engine;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+public final class EngineTest {
+    @Rule public final TemporaryFolder folder = new TemporaryFolder();
+
+    @Test public void readsPhoneRecordingDescription() throws Exception {
+        var info = MediaInfo.parse(String.join("\n",
+                "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'fd:':",
+                "  Duration: 01:02:03.50, start: 0.000000, bitrate: 14196 kb/s",
+                "  Stream #0:0[0x1](eng): Video: hevc (Main 10) (hvc1 / 0x31637668), "
+                        + "yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 1920x1080, 14000 kb/s, "
+                        + "29.98 fps, 30 tbr, 90k tbn (default)",
+                "      Side data:",
+                "        displaymatrix: rotation of -90.00 degrees",
+                "  Stream #0:1[0x2](eng): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 192 kb/s",
+                "  Stream #0:2[0x3]: Video: mjpeg, yuvj420p(pc), 320x240 (attached pic)"));
+        assertEquals(3_723_500, info.durationMs());
+        assertEquals("hevc", info.videoCodec());
+        assertEquals("yuv420p10le", info.pixelFormat());
+        assertTrue(info.hdr());
+        assertTrue(info.seekable());
+        assertEquals(1080, info.width());
+        assertEquals(1920, info.height());
+        assertEquals(29.98, info.fps(), 0.001);
+        assertEquals(1, info.videoTracks());
+        assertEquals(2, info.audio().get(0).channels());
+        assertTrue(info.audioCopyable());
+    }
+
+    @Test public void qualityIsPerfectForIdenticalAndFallsForBlurredWriting() {
+        int width = 160;
+        int height = 96;
+        byte[] sharp = new byte[width * height * 3 / 2];
+        var random = new Random(1);
+        for (int i = 0; i < sharp.length; i++) sharp[i] = (byte) 220;
+        for (int y = 8; y < height - 8; y += 6) {
+            for (int x = 8; x < width - 8; x++) {
+                if (random.nextInt(3) == 0) sharp[y * width + x] = 30;
+            }
+        }
+        var same = new Quality(width, height, false);
+        same.add(sharp, sharp.clone());
+        assertEquals(1.0, same.score().p5(), 1e-9);
+
+        byte[] soft = sharp.clone();
+        for (int y = 1; y < height - 1; y++) {
+            for (int x = 1; x < width - 1; x++) {
+                int sum = 0;
+                for (int j = -1; j <= 1; j++) {
+                    for (int i = -1; i <= 1; i++) sum += sharp[(y + j) * width + x + i] & 255;
+                }
+                soft[y * width + x] = (byte) (sum / 9);
+            }
+        }
+        var blurred = new Quality(width, height, false);
+        blurred.add(sharp, soft);
+        assertFalse(Quality.Floor.of(Analyzer.Kind.BOARD, true).accepts(blurred.score()));
+    }
+
+    @Test public void sampleWindowsStayInsideTheKeptParts() {
+        var ranges = List.of(new double[]{10, 40}, new double[]{100, 130});
+        for (var window : Search.positions(ranges, 4, 3)) {
+            boolean inside = ranges.stream().anyMatch(r -> window[0] >= r[0] && window[0] + window[1] <= r[1] + 1e-9);
+            assertTrue(inside);
+        }
+        assertEquals(4, Search.positions(ranges, 4, 3).size());
+    }
+
+    /**
+     * Runs the real encoder on the build machine when it has ffmpeg: variable frame rate, chunks and
+     * an interrupted run must keep every frame at its original time and the audio untouched.
+     */
+    @Test public void chunkedEncodeKeepsTimestampsAndAudio() throws Exception {
+        assumeTrue("ffmpeg is not installed", run("ffmpeg", "-version") && run("ffprobe", "-version"));
+        File source = folder.newFile("source.mp4");
+        assertTrue(run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=12",
+                "-f", "lavfi", "-i", "sine=f=500:d=12", "-vf", "select='if(lt(mod(t\\,4)\\,2)\\,1\\,not(mod(n\\,3)))'",
+                "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-shortest", source.getPath()));
+        var ffmpeg = new DesktopFfmpeg("ffmpeg", source.getAbsolutePath());
+        var control = new Control();
+        var info = MediaInfo.probe(ffmpeg, control);
+        var recipe = new Recipe(Recipe.Codec.H264, "ultrafast", 28, 0, false, false, 320, 240, 0, 2);
+        var job = new Encoder.Job(List.of(new double[]{0, info.durationMs() / 1000.0}), recipe, true, 0, 4);
+        File output = folder.newFile("out.mp4");
+        new Encoder(ffmpeg, control, folder.newFolder("work"), info).run(job, output, progress -> {});
+        var before = times(source, "v");
+        var after = times(output, "v");
+        assertEquals(before.size(), after.size());
+        for (int i = 0; i < before.size(); i++) assertEquals(before.get(i), after.get(i), 0.002);
+        var soundBefore = times(source, "a");
+        var soundAfter = times(output, "a");
+        assertEquals(soundBefore.size(), soundAfter.size());
+        for (int i = 0; i < soundBefore.size(); i++) assertEquals(soundBefore.get(i), soundAfter.get(i), 0.002);
+    }
+
+    private static boolean run(String... command) {
+        try {
+            var process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectOutput(new File("/dev/null")).start();
+            return process.waitFor() == 0;
+        } catch (IOException | InterruptedException error) {
+            return false;
+        }
+    }
+
+    private static List<Double> times(File file, String stream) throws Exception {
+        var process = new ProcessBuilder("ffprobe", "-v", "error", "-select_streams", stream,
+                "-show_entries", "packet=pts_time", "-of", "csv=p=0", file.getPath()).start();
+        var values = new ArrayList<Double>();
+        try (var reader = new BufferedReader(new InputStreamReader(process.getInputStream(),
+                StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String value = line.replace(",", "").trim();
+                if (!value.isEmpty()) values.add(Double.parseDouble(value));
+            }
+        }
+        process.waitFor();
+        values.sort(null);
+        return values;
+    }
+}

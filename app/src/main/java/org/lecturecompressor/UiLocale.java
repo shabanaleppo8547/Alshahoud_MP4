@@ -4,7 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
+import org.lecturecompressor.engine.Control;
+
 import java.text.NumberFormat;
+import java.util.EnumSet;
 import java.util.Locale;
 
 final class UiLocale {
@@ -14,7 +17,9 @@ final class UiLocale {
 
     static Context context(Context context) {
         var config = new Configuration();
-        config.setLocale(Locale.forLanguageTag(preferences(context).getString("language", "ar")));
+        // Sizes, codecs and clock times are full of Latin digits, so Arabic text uses them throughout.
+        config.setLocale("ar".equals(preferences(context).getString("language", "ar"))
+                ? Locale.forLanguageTag("ar-u-nu-latn") : Locale.ENGLISH);
         return context.createConfigurationContext(config);
     }
 
@@ -51,14 +56,22 @@ final class UiLocale {
         return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
     }
 
+    /** Accepts both ffmpeg codec names and Android MIME types. */
     static String codec(String codec) {
         return switch (codec) {
-            case Planner.AVC -> "H.264 / AVC";
-            case Planner.HEVC -> "H.265 / HEVC";
-            case Planner.AAC -> "AAC";
-            case "video/x-vnd.on2.vp9" -> "VP9";
-            case "video/x-vnd.on2.vp8" -> "VP8";
-            case "video/av01" -> "AV1";
+            case "h264", "video/avc" -> "H.264";
+            case "hevc", "video/hevc" -> "H.265 / HEVC";
+            case "av1", "video/av01" -> "AV1";
+            case "vp9", "video/x-vnd.on2.vp9" -> "VP9";
+            case "vp8", "video/x-vnd.on2.vp8" -> "VP8";
+            case "mpeg4", "video/mp4v-es" -> "MPEG-4";
+            case "aac", "audio/mp4a-latm" -> "AAC";
+            case "mp3", "audio/mpeg" -> "MP3";
+            case "opus", "audio/opus" -> "Opus";
+            case "vorbis", "audio/vorbis" -> "Vorbis";
+            case "ac3", "audio/ac3" -> "AC-3";
+            case "eac3", "audio/eac3" -> "E-AC-3";
+            case "pcm_s16le" -> "PCM";
             default -> codec;
         };
     }
@@ -67,13 +80,21 @@ final class UiLocale {
         return switch (state) {
             case WAITING -> R.string.state_waiting;
             case PREPARING -> R.string.state_preparing;
+            case ANALYZING -> R.string.state_analyzing;
             case ENCODING -> R.string.state_encoding;
             case SAVING, FINALIZING -> R.string.state_saving;
             case COMPLETE -> R.string.state_complete;
             case FAILED -> R.string.state_failed;
             case CANCELLED -> R.string.state_cancelled;
             case DELETED -> R.string.state_deleted;
+            case SKIPPED -> R.string.state_skipped;
         };
+    }
+
+    static int hold(EnumSet<Control.Hold> holds) {
+        if (holds.contains(Control.Hold.USER)) return R.string.hold_user;
+        if (holds.contains(Control.Hold.HEAT)) return R.string.hold_heat;
+        return R.string.hold_battery;
     }
 
     static int problem(QueueStore.Problem problem) {
@@ -88,6 +109,9 @@ final class UiLocale {
             case HEAT -> R.string.problem_heat;
             case SYSTEM -> R.string.problem_system;
             case OUTPUT -> R.string.problem_output;
+            case NOT_WORTH -> R.string.problem_not_worth;
+            case HDR -> R.string.problem_hdr;
+            case TARGET -> R.string.problem_target;
         };
     }
 }

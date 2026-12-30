@@ -8,14 +8,14 @@ if (!releaseSigning && signingVars.any { System.getenv(it) }) {
 
 android {
     namespace 'org.lecturecompressor'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'org.lecturecompressor'
         minSdk 29
-        targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        targetSdk 36
+        versionCode 2
+        versionName '2.0.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -32,6 +32,20 @@ android {
     }
 
     bundle.language.enableSplit = false
+
+    // Android runs executables only from the unpacked native library folder.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    // libffmpeg.so and libspawn.so, made by native/build-ffmpeg.sh.
+    sourceSets.main.jniLibs.srcDirs = [rootProject.file('native/out')]
+    // One download per processor, plus one that fits every phone.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+            universalApk true
+        }
+    }
 
     sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir("fixtures")
 

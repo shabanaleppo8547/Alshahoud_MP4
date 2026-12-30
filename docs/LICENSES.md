@@ -1,18 +1,31 @@
-# مكتبات وأدوات البناء
+# المكوّنات والرخص
 
-| المكوّن | دوره | الرخصة |
+**لأن المحرك المضمّن يربط x264 وx265، يوزَّع التطبيق برخصة GNU GPL الإصدار 2 أو أحدث.** من يحصل على APK له حق الحصول على الشفرة المصدرية، وهي هذا المستودع مع سكربت البناء.
+
+## محرك الفيديو (libffmpeg.so)
+
+| المكوّن | الإصدار | الرخصة |
 |---|---|---|
-| AndroidX Media3 ‏1.8.0، Transformer وEffect ووحداتهما التابعة | التحويل والتأثيرات وترميز الوسائط بمكوّنات Android | Apache-2.0 |
-| AndroidX Core وLifecycle وAnnotations وConcurrent Futures وExifInterface | اعتماديات AndroidX غير مباشرة | Apache-2.0 |
-| Guava ‏33.3.1-android وFailureAccess وError Prone Annotations | اعتماديات Media3 غير مباشرة | Apache-2.0 |
-| Kotlin standard library وJetBrains Annotations | اعتماديات AndroidX غير مباشرة | Apache-2.0 |
-| Android core library desugaring ‏2.1.5 | إتاحة بعض واجهات Java على إصدارات Android المدعومة | Apache-2.0 |
-| Gradle Wrapper ‏8.11.1 وAndroid Gradle Plugin ‏8.9.2 | أدوات بناء | Apache-2.0 |
-| AndroidX Test ‏1.6.2 وAndroidX JUnit ‏1.2.1 وJUnit ‏4.13.2 | الاختبارات فقط | Apache-2.0 لمكوّنات AndroidX وEPL-1.0 لـJUnit |
-| FFmpeg وTesseract وDejaVu Sans | إنشاء عينات الاختبار وقياس نتائجها على جهاز البناء | FFmpeg بحسب تهيئة البنية، Tesseract Apache-2.0، وخطوط DejaVu بحسب رخص الخطوط المرفقة مع الحزمة |
+| FFmpeg | 8.1.2 | GPL-2.0-or-later بهذه التهيئة |
+| x264 | 0.164 | GPL-2.0-or-later |
+| x265 | 4.1 | GPL-2.0-or-later |
+| SVT-AV1 | 4.3.0 (معالجات 64 بت) | BSD-3-Clause مع رخصة براءات AOM |
+| dav1d | 1.5.3 | BSD-2-Clause |
 
-يقرأ محرك التطبيق من واجهات Android المدرجة في النظام ويرمّز عبر `MediaCodec`. لا يشحن FFmpeg أو libx264 أو libx265 أو أدوات الاختبار داخل APK. اخترنا Media3 لأنه جزء من AndroidX، ويستفيد من دعم الجهاز ويسمح بتحويل تدريجي ونسخ المسارات المتوافقة. اختيار الترميز العتادي وإمكانية بديل برمجي تابعان لما يتيحه نظام الهاتف.
+عناوين الأرشيفات وبصماتها SHA-256 مثبتة في `native/build-ffmpeg.sh`.
 
-- [AndroidX Media3](https://github.com/androidx/media)
-- [Gradle](https://github.com/gradle/gradle)
-- [رسائل الترخيص المضمّنة في APK](../app/src/main/assets/licenses/NOTICE.txt)
+H.264 وH.265 تشملهما براءات اختراع في بعض البلدان، ورخصة الشفرة لا تمنح ترخيص البراءات. انتبه لذلك قبل التوزيع التجاري.
+
+## مكتبات Android
+
+| المكوّن | الرخصة |
+|---|---|
+| AndroidX Media3 1.8.0 واعتمادياتها من AndroidX | Apache-2.0 |
+| Guava وFailureAccess وError Prone Annotations | Apache-2.0 |
+| Kotlin standard library وJetBrains Annotations | Apache-2.0 |
+| Android core library desugaring | Apache-2.0 |
+| خط IBM Plex Sans Arabic | SIL OFL 1.1 |
+
+أدوات البناء والاختبار (Gradle وAndroid Gradle Plugin وNDK وJUnit) لا تدخل في APK.
+
+[إشعارات الرخص داخل التطبيق](../app/src/main/assets/licenses/NOTICE.txt)
