@@ -13,7 +13,9 @@ import java.util.List;
  * {@link #edit()}.
  */
 final class JobSpec {
-    enum Mode { SMART, MAXIMUM, FAST, LOSSLESS, TARGET, CUSTOM, AUDIO }
+    enum Mode {
+        BOARD, SMART, HIGHEST, HIGH, BALANCED, MAXIMUM, UNIFORM, FAST, LOSSLESS, TARGET, CUSTOM, AUDIO
+    }
 
     final Mode mode;
     final Search.Compat compat;
@@ -28,12 +30,17 @@ final class JobSpec {
     final long endMs;
     final long cutStartMs;
     final long cutEndMs;
+    /** Size of the file for TARGET; the most that 30 minutes may take for BOARD. */
     final int targetMB;
     final Recipe.Codec codec;
     final String preset;
     final int crf;
-    /** Two-pass video bitrate for CUSTOM mode; 0 uses constant quality. */
+    /** Video bitrate for CUSTOM mode; 0 uses constant quality. */
     final int videoKbps;
+    /** Hold that bitrate at every moment instead of reaching it on average in two passes. */
+    final boolean constantRate;
+    /** CUSTOM mode: remove camera noise first. The other modes decide for themselves. */
+    final boolean denoise;
     final int fps;
     final int keySeconds;
     /** 0 keeps the source audio untouched when MP4 can carry it. */
@@ -59,6 +66,8 @@ final class JobSpec {
         preset = b.preset;
         crf = b.crf;
         videoKbps = b.videoKbps;
+        constantRate = b.constantRate;
+        denoise = b.denoise;
         fps = b.fps;
         keySeconds = b.keySeconds;
         audioKbps = b.audioKbps;
@@ -83,6 +92,8 @@ final class JobSpec {
         String preset = "medium";
         int crf = 23;
         int videoKbps;
+        boolean constantRate;
+        boolean denoise;
         int fps;
         int keySeconds;
         int audioKbps;
@@ -112,6 +123,8 @@ final class JobSpec {
         b.preset = preset;
         b.crf = crf;
         b.videoKbps = videoKbps;
+        b.constantRate = constantRate;
+        b.denoise = denoise;
         b.fps = fps;
         b.keySeconds = keySeconds;
         b.audioKbps = audioKbps;
@@ -144,6 +157,9 @@ final class JobSpec {
         return result;
     }
 
+    /** These modes promise a file that plays everywhere, whatever was chosen for the others. */
+    boolean h264Only() { return mode == Mode.BOARD || mode == Mode.UNIFORM; }
+
     boolean trimmed() { return startMs != 0 || endMs != 0 || cutEndMs != 0; }
 
     JSONObject toJson() throws JSONException {
@@ -151,7 +167,8 @@ final class JobSpec {
                 .put("edge", shortEdge).put("stricter", stricter).put("silent", silent)
                 .put("start", startMs).put("end", endMs).put("cutStart", cutStartMs)
                 .put("cutEnd", cutEndMs).put("target", targetMB).put("codec", codec)
-                .put("preset", preset).put("crf", crf).put("vb", videoKbps).put("fps", fps)
+                .put("preset", preset).put("crf", crf).put("vb", videoKbps).put("cbr", constantRate)
+                .put("denoise", denoise).put("fps", fps)
                 .put("key", keySeconds).put("ab", audioKbps).put("name", name)
                 .put("destination", destination).put("larger", allowLarger);
     }
@@ -173,6 +190,8 @@ final class JobSpec {
         b.preset = o.optString("preset", "medium");
         b.crf = o.optInt("crf", 23);
         b.videoKbps = o.optInt("vb");
+        b.constantRate = o.optBoolean("cbr");
+        b.denoise = o.optBoolean("denoise");
         b.fps = o.optInt("fps");
         b.keySeconds = o.optInt("key");
         b.audioKbps = o.optInt("ab");

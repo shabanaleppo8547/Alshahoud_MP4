@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 
-/** What the user chose for all picked videos. The defaults are the best automatic settings. */
+/** What the user chose for all picked videos. The defaults suit a filmed board. */
 final class Choices {
     enum Sound { KEEP, CONVERT, REMOVE, ONLY }
 
@@ -17,13 +17,20 @@ final class Choices {
     private static final String[] AV1_PRESETS = {"12", "10", "8", "6", "4"};
     static final int SPEEDS = PRESETS.length;
 
-    JobSpec.Mode mode = JobSpec.Mode.SMART;
-    Search.Compat compat = Search.Compat.HEVC;
+    /** A filmed board never needs more than this, even when the camera recorded 4K or 60 frames. */
+    private static final int BOARD_EDGE = 1080;
+    private static final int BOARD_FPS = 30;
+
+    JobSpec.Mode mode = JobSpec.Mode.BOARD;
+    Search.Compat compat = Search.Compat.H264_ONLY;
+    /** The most that 30 minutes of a board recording may take. */
+    int boardMB = 300;
     /** Empty keeps one file at the original size. */
     final EnumSet<Rendition> renditions = EnumSet.noneOf(Rendition.class);
     int targetMB = 300;
-    Sound sound = Sound.KEEP;
-    int soundKbps = 128;
+    /** Null until the user decides; then the mode no longer matters. */
+    private Sound sound;
+    int soundKbps = 96;
     String name = "";
     String destination = "";
     /** Also compress videos that would hardly get smaller. */
@@ -35,6 +42,8 @@ final class Choices {
     int crf = defaultCrf(Recipe.Codec.H264);
     /** 0 uses constant quality instead. */
     int videoKbps;
+    boolean constantRate;
+    boolean denoise = true;
     /** 0 keeps the original rate. */
     int fps;
     /** 0 lets the app decide. */
@@ -50,18 +59,18 @@ final class Choices {
 
     static Choices like(JobSpec spec) {
         var result = new Choices();
-        if (spec.mode == JobSpec.Mode.AUDIO) result.sound = Sound.ONLY;
-        else result.mode = spec.mode;
-        if (spec.silent) result.sound = Sound.REMOVE;
-        if (spec.audioKbps > 0) {
-            if (result.sound == Sound.KEEP) result.sound = Sound.CONVERT;
-            result.soundKbps = spec.audioKbps;
-        }
+        if (spec.mode != JobSpec.Mode.AUDIO) result.mode = spec.mode;
+        result.sound = spec.mode == JobSpec.Mode.AUDIO ? Sound.ONLY : spec.silent ? Sound.REMOVE
+                : spec.audioKbps > 0 ? Sound.CONVERT : Sound.KEEP;
+        if (spec.audioKbps > 0) result.soundKbps = spec.audioKbps;
         result.compat = spec.compat;
         for (var rendition : Rendition.values()) {
             if (rendition.label.equals(spec.rendition)) result.renditions.add(rendition);
         }
-        if (spec.targetMB > 0) result.targetMB = spec.targetMB;
+        if (spec.targetMB > 0) {
+            if (spec.mode == JobSpec.Mode.BOARD) result.boardMB = spec.targetMB;
+            else result.targetMB = spec.targetMB;
+        }
         result.name = spec.name;
         result.destination = spec.destination;
         result.force = spec.allowLarger;
@@ -71,16 +80,28 @@ final class Choices {
             result.speed = Math.max(0, steps.indexOf(spec.preset));
             result.crf = spec.crf;
             result.videoKbps = spec.videoKbps;
+            result.constantRate = spec.constantRate;
+            result.denoise = spec.denoise;
             result.fps = spec.fps;
             result.keySeconds = spec.keySeconds;
         }
         return result;
     }
 
+    void pick(Sound value) { sound = value; }
+
+    /** Speech stays clear at a third of what phones record; only the exact modes keep the original. */
+    Sound sound() {
+        if (sound != null) return sound;
+        return mode == JobSpec.Mode.LOSSLESS || mode == JobSpec.Mode.HIGHEST ? Sound.KEEP : Sound.CONVERT;
+    }
+
     boolean audioOnly() { return sound == Sound.ONLY; }
 
-    /** Lossless and sound-only results have no smaller versions. */
-    boolean versionsApply() { return !audioOnly() && mode != JobSpec.Mode.LOSSLESS; }
+    /** Lossless and sound-only results have no smaller versions, and a board gives exactly one file. */
+    boolean versionsApply() {
+        return !audioOnly() && mode != JobSpec.Mode.LOSSLESS && mode != JobSpec.Mode.BOARD;
+    }
 
     /** One specification for every file that this video will produce; empty when there is none. */
     List<JobSpec> specs(Draft draft) {
@@ -104,8 +125,8 @@ final class Choices {
         var spec = new JobSpec.Builder();
         spec.mode = audioOnly() ? JobSpec.Mode.AUDIO : mode;
         spec.compat = compat;
-        spec.silent = sound == Sound.REMOVE;
-        spec.audioKbps = sound == Sound.CONVERT ? soundKbps : 0;
+        spec.silent = sound() == Sound.REMOVE;
+        spec.audioKbps = sound() == Sound.CONVERT ? soundKbps : 0;
         spec.startMs = draft.startMs;
         spec.endMs = draft.endMs;
         spec.cutStartMs = draft.cutStartMs;
@@ -114,11 +135,18 @@ final class Choices {
         spec.destination = destination;
         spec.allowLarger = force;
         if (spec.mode == JobSpec.Mode.TARGET) spec.targetMB = targetMB;
+        if (spec.mode == JobSpec.Mode.BOARD) {
+            spec.targetMB = boardMB;
+            if (draft.source.shortEdge() > BOARD_EDGE) spec.shortEdge = BOARD_EDGE;
+            if (draft.source.fps() > BOARD_FPS + 1) spec.fps = BOARD_FPS;
+        }
         if (spec.mode == JobSpec.Mode.CUSTOM) {
             spec.codec = codec;
             spec.preset = (codec == Recipe.Codec.AV1 ? AV1_PRESETS : PRESETS)[speed];
             spec.crf = crf;
             spec.videoKbps = videoKbps;
+            spec.constantRate = videoKbps > 0 && constantRate;
+            spec.denoise = denoise;
             spec.fps = fps;
             spec.keySeconds = keySeconds;
         }

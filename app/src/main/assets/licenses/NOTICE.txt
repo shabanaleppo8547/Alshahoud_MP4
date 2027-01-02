@@ -18,10 +18,13 @@ https://github.com/JetBrains/java-annotations
 Full license texts are supplied with the APK. Android's platform encoders and
 decoders are part of the operating system.
 
-IBM Plex Sans Arabic (Regular and SemiBold)
-Copyright 2017 IBM Corp. with Reserved Font Name "Plex"
+Tajawal (Regular and Bold)
+Copyright 2018 Boutros International. (http://www.boutrosfonts.com)
 SIL Open Font License, Version 1.1
-https://github.com/IBM/plex
+
+Cinzel (Bold)
+Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
+SIL Open Font License, Version 1.1
 
 Video engine (libffmpeg.so), built from source by native/build-ffmpeg.sh in
 https://github.com/shabanaleppo8547/Alshahoud_MP4 . Because it links x264 and x265, this

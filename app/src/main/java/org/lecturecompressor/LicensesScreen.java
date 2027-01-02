@@ -19,7 +19,6 @@ final class LicensesScreen extends Screen {
     @Override CharSequence title() { return say(R.string.licenses); }
 
     @Override void build(LinearLayout page) {
-        ink.rule(page);
         try {
             for (String file : app.getAssets().list(FOLDER)) {
                 boolean shown = file.equals(open);

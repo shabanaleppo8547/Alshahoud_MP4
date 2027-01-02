@@ -8,17 +8,39 @@ import java.util.function.DoubleConsumer;
 
 /** Turns what the user asked for into a concrete encode, with estimates from real trials. */
 public final class Strategy {
-    public enum Mode { SMART, MAXIMUM, LOSSLESS, TARGET, CUSTOM }
+    public enum Mode {
+        /** A filmed board: as small as the writing allows, and never above the asked size. */
+        BOARD,
+        SMART,
+        /** Hardly distinguishable from the recording even in still pictures; noise is kept. */
+        HIGHEST,
+        HIGH,
+        BALANCED,
+        /** The slowest settings, for the smallest file with readable writing. */
+        MAXIMUM,
+        /** Fixed settings and thread count, so that every phone makes the same picture. */
+        UNIFORM,
+        LOSSLESS, TARGET, CUSTOM
+    }
+
+    /** Settings of {@link Mode#UNIFORM}; changing them changes what "the same everywhere" means. */
+    private static final int UNIFORM_CRF = 24;
+    private static final int UNIFORM_THREADS = 6;
+    /** Beyond this, small writing is lost whatever the size. */
+    static final int WORST_CRF = 36;
 
     /**
+     * @param targetMB  size of the whole file for TARGET, of every 30 minutes for BOARD
+     * @param constant  CUSTOM with a bitrate: hold it at every moment
+     * @param denoise   CUSTOM: remove sensor noise first
      * @param shortEdge requested picture size (720, 1080 ...), 0 keeps the source size
      * @param stricter  hold a higher quality floor (the "FHD+" rendition)
      * @param ranges    kept parts of the source in seconds
      */
     public record Request(Mode mode, Search.Compat compat, int shortEdge, boolean stricter,
                           double fps, int targetMB, Recipe.Codec codec, String preset, int crf,
-                          int videoKbps, int keySeconds, boolean silent, int audioKbps,
-                          List<double[]> ranges) {
+                          int videoKbps, boolean constant, boolean denoise, int keySeconds,
+                          boolean silent, int audioKbps, List<double[]> ranges) {
         public double seconds() {
             return ranges.stream().mapToDouble(range -> range[1] - range[0]).sum();
         }
@@ -74,7 +96,9 @@ public final class Strategy {
         int audioKbps = 0;
         long audioBytes = 0;
         if (!request.silent() && !source.audio().isEmpty()) {
-            boolean copy = source.audioCopyable() && request.audioKbps() == 0;
+            // Sound that is already as small as asked would only get worse.
+            boolean copy = source.audioCopyable()
+                    && (request.audioKbps() == 0 || source.audioWithin(request.audioKbps()));
             audio = copy ? Audio.COPIED : Audio.CONVERTED;
             for (var track : source.audio()) {
                 int kbps = request.audioKbps() > 0 ? request.audioKbps()
@@ -96,59 +120,74 @@ public final class Strategy {
         int keySeconds = request.keySeconds() > 0 ? request.keySeconds()
                 : features.lecture() ? 10 : 5;
 
-        // HDR keeps its 10-bit signal only through x265 Main10.
-        boolean tenBit = source.hdr();
-        if (tenBit && (!device.tenBit() || request.compat() == Search.Compat.H264_ONLY)) {
-            throw new Unsupported("hdr");
-        }
+        var mode = request.mode();
+        boolean h264Only = mode == Mode.BOARD || mode == Mode.UNIFORM
+                || mode == Mode.CUSTOM && request.codec() == Recipe.Codec.H264
+                || request.compat() == Search.Compat.H264_ONLY;
+        // HDR keeps its 10-bit signal only through x265 Main10; elsewhere it becomes ordinary colour.
+        boolean tenBit = source.hdr() && device.tenBit() && !h264Only
+                && !(mode == Mode.CUSTOM && request.codec() == Recipe.Codec.AV1);
+        if (source.hdr() && !tenBit && mode == Mode.LOSSLESS) throw new Unsupported("hdr");
 
-        boolean maximum = request.mode() == Mode.MAXIMUM;
+        boolean maximum = mode == Mode.MAXIMUM;
         var effort = maximum ? Search.Effort.MAXIMUM : Search.Effort.SMART;
-        var floor = Quality.Floor.of(features.kind(), maximum && !request.stricter());
-        if (request.stricter()) floor = stricter(floor);
+        var floor = Quality.Floor.of(mode == Mode.BOARD ? Analyzer.Kind.BOARD : features.kind(),
+                (maximum || mode == Mode.BOARD) && !request.stricter());
+        if (request.stricter() || mode == Mode.HIGHEST || mode == Mode.HIGH) floor = stricter(floor);
+        // A screen recording has no sensor noise, and nothing may touch a lossless picture.
+        boolean denoise = switch (mode) {
+            case LOSSLESS, HIGHEST -> false;
+            case CUSTOM -> request.denoise();
+            case UNIFORM -> true;
+            default -> features.grainy();
+        };
 
         var codecs = new ArrayList<Recipe.Codec>();
-        if (request.mode() == Mode.CUSTOM) {
+        if (mode == Mode.CUSTOM) {
             codecs.add(request.codec());
         } else if (tenBit) {
             codecs.add(Recipe.Codec.HEVC);
         } else {
-            if (request.mode() == Mode.LOSSLESS) {
+            if (mode == Mode.LOSSLESS) {
                 codecs.add(request.compat() == Search.Compat.H264_ONLY ? Recipe.Codec.H264
                         : Recipe.Codec.HEVC);
             } else {
                 codecs.add(Recipe.Codec.H264);
                 // x265 is several times slower; on 32-bit processors it is not practical.
-                if (request.compat() != Search.Compat.H264_ONLY && !device.slow()) {
+                if (!h264Only && !device.slow()) {
                     codecs.add(Recipe.Codec.HEVC);
                 }
-                if (request.compat() == Search.Compat.AV1 && device.av1()) codecs.add(Recipe.Codec.AV1);
+                if (!h264Only && request.compat() == Search.Compat.AV1 && device.av1()) codecs.add(Recipe.Codec.AV1);
             }
         }
-        if (request.mode() == Mode.CUSTOM && (codecs.get(0) == Recipe.Codec.AV1 && !device.av1()
-                || tenBit && codecs.get(0) != Recipe.Codec.HEVC)) {
+        if (mode == Mode.CUSTOM && codecs.get(0) == Recipe.Codec.AV1 && !device.av1()) {
             throw new Unsupported("codec");
         }
 
         var search = new Search(ffmpeg, control, work, source, features).threads(device.threads());
         int[] done = {0};
-        int expectedTrials = request.mode() == Mode.LOSSLESS || request.mode() == Mode.CUSTOM ? 1
+        boolean fixed = mode == Mode.LOSSLESS || mode == Mode.CUSTOM || mode == Mode.UNIFORM;
+        int expectedTrials = fixed ? 1
                 : codecs.size() * (maximum ? 5 : 4);
         search.observe(trial -> progress.accept(Math.min(0.98, 0.1 + 0.88 * ++done[0] / expectedTrials)));
         int windows = seconds < 60 ? 2 : maximum ? 5 : 3;
         double length = maximum ? 4 : 3;
         try {
-            search.prepare(request.ranges(), windows, length, width, height, fps);
+            search.prepare(request.ranges(), windows, length, new Recipe(codecs.get(0), "", 0, 0, false,
+                    tenBit, width, height, fps, keySeconds, denoise, false, 0, 0, 0));
             progress.accept(0.1);
 
-            if (request.mode() == Mode.CUSTOM || request.mode() == Mode.LOSSLESS) {
-                boolean lossless = request.mode() == Mode.LOSSLESS;
+            if (fixed) {
+                boolean lossless = mode == Mode.LOSSLESS;
+                boolean custom = mode == Mode.CUSTOM;
+                int kbps = custom ? request.videoKbps() : 0;
                 var recipe = new Recipe(codecs.get(0),
-                        lossless ? preset(codecs.get(0), Search.Effort.SMART) : request.preset(),
-                        request.crf(), lossless ? 0 : request.videoKbps(), lossless, tenBit, width, height,
-                        fps, keySeconds);
+                        custom ? request.preset() : preset(codecs.get(0), Search.Effort.SMART),
+                        custom ? request.crf() : UNIFORM_CRF, kbps, lossless, tenBit, width, height, fps,
+                        keySeconds, denoise, custom && kbps > 0 && request.constant(), 0, 0,
+                        mode == Mode.UNIFORM ? UNIFORM_THREADS : 0);
                 var trial = search.trial(recipe, floor, false);
-                long bytes = size(trial, seconds, audioBytes, recipe, request.videoKbps());
+                long bytes = size(trial, seconds, audioBytes, recipe, kbps);
                 return new Plan(recipe, audio, audioKbps, bytes, bytes, sourceBytes,
                         time(trial, seconds, recipe), trial.worst(), trial.passes(),
                         !lossless && notWorth(bytes, sourceBytes), false, done[0]);
@@ -159,7 +198,7 @@ public final class Strategy {
             var choices = new ArrayList<Search.Choice>();
             for (var codec : codecs) {
                 var base = new Recipe(codec, preset(codec, effort), 0, 0, false, tenBit, width, height, fps,
-                        keySeconds);
+                        keySeconds, denoise, false, 0, 0, 0);
                 choices.add(search.best(base, floor, effort));
             }
             for (var choice : choices) {
@@ -168,7 +207,43 @@ public final class Strategy {
             bestBytes = best.trial().videoBytesPerSecond() * seconds + audioBytes;
             long qualityBytes = Math.round(bestBytes * 1.005 + 4096);
 
-            if (request.mode() == Mode.TARGET) {
+            if (mode == Mode.BOARD) {
+                var readable = Quality.Floor.readable();
+                long wanted = boardBytes(request.targetMB(), seconds);
+                int kbps = (int) ((wanted * 0.985 - audioBytes) * 8 / seconds / 1000);
+                if (kbps < 100) throw new Unsupported("target");
+                var finest = best.trial();
+                var trial = finest;
+                // Trials only sample the lecture, so a choice at the very limit counts as above it.
+                double limit = kbps * 0.98;
+                // What fits is usually two to five steps away; how fast the size falls with each
+                // step depends on the noise that is left, so it is learned from the trials.
+                double slope = 0.25;
+                var above = finest;
+                for (int round = 0; round < 3 && kilobits(above) > limit; round++) {
+                    int from = above.recipe().crf();
+                    int next = from + Math.max(1, (int) Math.ceil(log2(kilobits(above) / limit) / slope - 0.2));
+                    if (trial != finest) next = Math.min(next, trial.recipe().crf() - 1);
+                    if (next <= from || next > WORST_CRF) break;
+                    var tried = search.trial(finest.recipe().withCrf(next), readable, false);
+                    slope = Math.max(0.12, log2(kilobits(finest) / kilobits(tried))
+                            / (next - finest.recipe().crf()));
+                    if (kilobits(tried) > limit) above = tried;
+                    else trial = tried;
+                    // A choice well below the limit gives away quality; look once more in between.
+                    if (trial != finest && kilobits(trial) > limit * 0.85) break;
+                }
+                if (kilobits(trial) > limit) trial = above;
+                if (kilobits(trial) > limit * 1.3) throw new Unsupported("target");
+                boolean reached = trial == finest ? best.reachedFloor() : readable.accepts(trial.worst());
+                var recipe = trial.recipe().withCap(kbps, finest.recipe().crf());
+                long bytes = Math.min(wanted, size(trial, seconds, audioBytes, recipe, 0));
+                return new Plan(recipe, audio, audioKbps, bytes, qualityBytes, sourceBytes,
+                        time(trial, seconds, recipe), trial.worst(), reached, notWorth(bytes, sourceBytes),
+                        !reached && trial != finest, done[0]);
+            }
+
+            if (mode == Mode.TARGET) {
                 long wanted = request.targetMB() * 1_000_000L;
                 int kbps = (int) ((wanted * 0.975 - audioBytes) * 8 / seconds / 1000);
                 if (kbps < 30) throw new Unsupported("target");
@@ -193,6 +268,15 @@ public final class Strategy {
             search.cleanup();
         }
     }
+
+    /** The most a board recording of this length may take; {@code perHalfHour} is in megabytes. */
+    public static long boardBytes(int perHalfHour, double seconds) {
+        return Math.round((perHalfHour > 0 ? perHalfHour : 300) * 1_000_000.0 * seconds / 1800);
+    }
+
+    private static double kilobits(Search.Trial trial) { return trial.videoBytesPerSecond() * 8 / 1000; }
+
+    static double log2(double value) { return Math.log(value) / Math.log(2); }
 
     private static boolean better(Search.Choice next, Search.Choice current, boolean maximum) {
         if (next.reachedFloor() != current.reachedFloor()) return next.reachedFloor();
@@ -230,6 +314,6 @@ public final class Strategy {
     }
 
     private static long time(Search.Trial trial, double seconds, Recipe recipe) {
-        return Math.max(1, Math.round(trial.secondsPerSecond() * seconds * (recipe.kbps() > 0 ? 1.7 : 1)));
+        return Math.max(1, Math.round(trial.secondsPerSecond() * seconds * (recipe.twoPass() ? 1.7 : 1)));
     }
 }

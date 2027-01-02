@@ -19,7 +19,6 @@ final class SaveScreen extends Screen {
     @Override void build(LinearLayout page) {
         page.addView(ink.heading(say(R.string.folder)));
         ink.gap(page, 8);
-        ink.rule(page);
         boolean standard = choices.destination.isEmpty();
         ink.choice(page, say(R.string.default_folder), say(R.string.default_folder_detail), false, standard, true, () -> {
             choices.destination = "";

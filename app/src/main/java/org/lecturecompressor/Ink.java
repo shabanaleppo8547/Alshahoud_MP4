@@ -28,27 +28,33 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
- * The look of the app: ink on paper by day, chalk on a blackboard by night, and one marker colour
- * that points at what matters. Screens build their views only through these helpers.
+ * The look of Al-Shahoud Academy: navy surfaces with rounded cards, and gold for what matters.
+ * A light version exists for bright rooms. Screens build their views only through these helpers.
  */
 final class Ink {
     /** Side margin of every page. */
     static final int MARGIN = 24;
     private static final int TOUCH = 48;
+    /** Corners of cards and of smaller things inside them. */
+    static final int CARD = 18;
+    static final int SMALL = 12;
+    private static final int[] GOLD = {0xFFF7E0A3, 0xFFE2B866, 0xFFB9873F};
 
     final Context context;
     final boolean dark;
     private final boolean rtl;
     final int paper;
-    /** Text, icons and filled buttons. */
+    /** Text and icons. */
     final int ink;
     final int soft;
     final int rule;
-    /** A barely visible fill behind fields and pictures. */
+    /** The surface of cards, fields and pictures. */
     final int wash;
     final int marker;
+    /** Sliders and everything else that is moved rather than chosen. */
+    final int blue;
     /** Text on top of the marker colour, in both themes. */
-    final int onMarker = 0xFF17211D;
+    final int onMarker = 0xFF071226;
     final int danger;
     private final Typeface regular;
     private final Typeface bold;
@@ -57,19 +63,20 @@ final class Ink {
         this.context = context;
         dark = dark(context);
         rtl = UiLocale.arabic(context);
-        paper = dark ? 0xFF15201B : 0xFFFBFBF8;
-        ink = dark ? 0xFFF0EFE6 : 0xFF17211D;
-        soft = dark ? 0xFFA7B3AC : 0xFF56615C;
-        rule = dark ? 0xFF33423B : 0xFFDCE0DB;
-        wash = dark ? 0xFF1E2B25 : 0xFFF0F2EE;
-        marker = dark ? 0xFFF5D45F : 0xFFFFD94A;
+        paper = dark ? 0xFF071226 : 0xFFF5F7FB;
+        ink = dark ? 0xFFF4F1E8 : 0xFF0B1A33;
+        soft = dark ? 0xFFA9B6CC : 0xFF53617A;
+        rule = dark ? 0xFF1B335C : 0xFFD5DDEA;
+        wash = dark ? 0xFF0E2040 : 0xFFFFFFFF;
+        marker = dark ? 0xFFE2B866 : 0xFFE2B866;
         danger = dark ? 0xFFF2A093 : 0xFFA8281E;
-        regular = context.getResources().getFont(R.font.plex_regular);
-        bold = context.getResources().getFont(R.font.plex_semibold);
+        blue = dark ? 0xFF3D8BF2 : 0xFF1E6FD6;
+        regular = context.getResources().getFont(R.font.tajawal_regular);
+        bold = context.getResources().getFont(R.font.tajawal_bold);
     }
 
     static boolean dark(Context context) {
-        return switch (UiLocale.preferences(context).getString("theme", "system")) {
+        return switch (UiLocale.preferences(context).getString("theme", "dark")) {
             case "dark" -> true;
             case "light" -> false;
             default -> (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
@@ -167,9 +174,9 @@ final class Ink {
     void notice(LinearLayout parent, CharSequence value, boolean serious) {
         var row = row();
         row.setGravity(Gravity.TOP);
-        row.setBackground(fill(wash, 6));
+        row.setBackground(card(serious ? danger : marker));
         pad(row, 14, 12, 14, 12);
-        var icon = icon(R.drawable.ic_notice, serious ? danger : ink);
+        var icon = icon(R.drawable.ic_notice, serious ? danger : gold());
         var params = new LinearLayout.LayoutParams(dp(20), dp(20));
         params.setMarginEnd(dp(10));
         params.topMargin = dp(2);
@@ -194,24 +201,26 @@ final class Ink {
     // Controls
 
     Button primary(CharSequence label, Runnable action) {
-        var view = button(label, 17, paper, action);
-        view.setBackground(ripple(fill(ink, 6), paper, fill(ink, 6)));
+        var view = button(label, 17, onMarker, action);
+        var shape = new GradientDrawable(GradientDrawable.Orientation.TL_BR, GOLD);
+        shape.setCornerRadius(dp(CARD));
+        view.setBackground(ripple(shape, onMarker, fill(ink, CARD)));
         view.setMinHeight(dp(56));
         return view;
     }
 
     Button secondary(CharSequence label, Runnable action) {
         var view = button(label, 15, ink, action);
-        var outline = fill(0, 6);
-        outline.setStroke(dp(1), soft);
-        view.setBackground(ripple(outline, ink, fill(ink, 6)));
+        var outline = fill(0, CARD);
+        outline.setStroke(dp(1), gold());
+        view.setBackground(ripple(outline, ink, fill(ink, CARD)));
         return view;
     }
 
     /** A plain word that acts. */
     Button plain(CharSequence label, Runnable action) {
         var view = button(label, 15, ink, action);
-        view.setBackground(ripple(null, ink, fill(ink, 6)));
+        view.setBackground(ripple(null, ink, fill(ink, SMALL)));
         pad(view, 10, 8, 10, 8);
         return view;
     }
@@ -271,8 +280,8 @@ final class Ink {
     /** A line that opens something: a title, what is chosen now, and an arrow. */
     void link(LinearLayout parent, CharSequence label, CharSequence value, Runnable action) {
         var row = row();
-        pad(row, 0, 14, 0, 14);
-        row.setMinimumHeight(dp(60));
+        pad(row, 16, 14, 14, 14);
+        row.setMinimumHeight(dp(64));
         var words = column();
         words.addView(text(label, 16, ink, true));
         if (!TextUtils.isEmpty(value)) {
@@ -280,14 +289,14 @@ final class Ink {
             words.addView(small(value));
         }
         stretch(row, words);
-        var arrow = icon(R.drawable.ic_forward, soft);
+        var arrow = icon(R.drawable.ic_forward, gold());
         var size = new LinearLayout.LayoutParams(dp(20), dp(20));
         size.setMarginStart(dp(12));
         row.addView(arrow, size);
-        act(row, action);
+        act(row, card(rule), action);
         row.setAccessibilityDelegate(role(Button.class, false, false));
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        rule(parent);
+        gap(parent, 10);
     }
 
     /** One option of a list: a round mark for "one of", a square one for "any of". */
@@ -295,8 +304,8 @@ final class Ink {
                 boolean selected, boolean enabled, Runnable action) {
         var row = row();
         row.setGravity(Gravity.TOP);
-        pad(row, 0, 13, 0, 13);
-        row.setMinimumHeight(dp(52));
+        pad(row, 14, 14, 14, 14);
+        row.setMinimumHeight(dp(56));
         var mark = new View(context);
         mark.setBackground(new ChoiceMark(this, any, selected));
         var size = new LinearLayout.LayoutParams(dp(22), dp(22));
@@ -310,8 +319,9 @@ final class Ink {
             words.addView(small(detail));
         }
         stretch(row, words);
-        if (enabled) act(row, action);
+        if (enabled) act(row, card(selected ? marker : rule), action);
         else {
+            row.setBackground(card(rule));
             mark.setAlpha(0.4f);
             words.getChildAt(0).setAlpha(0.5f);
             row.setEnabled(false);
@@ -319,7 +329,7 @@ final class Ink {
         row.setAccessibilityDelegate(role(any ? android.widget.CheckBox.class
                 : android.widget.RadioButton.class, true, selected));
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        rule(parent);
+        gap(parent, 10);
     }
 
     /** Short alternatives next to each other, wrapping when they do not fit. */
@@ -328,10 +338,10 @@ final class Ink {
         for (int i = 0; i < labels.size(); i++) {
             int index = i;
             boolean on = i == selected;
-            var view = button(labels.get(i), 15, on ? paper : ink, () -> chosen.accept(index));
-            var shape = fill(on ? ink : 0, 6);
+            var view = button(labels.get(i), 15, on ? onMarker : ink, () -> chosen.accept(index));
+            var shape = fill(on ? marker : wash, SMALL);
             if (!on) shape.setStroke(dp(1), rule);
-            view.setBackground(ripple(shape, on ? paper : ink, fill(ink, 6)));
+            view.setBackground(ripple(shape, on ? onMarker : ink, fill(ink, SMALL)));
             pad(view, 14, 8, 14, 8);
             view.setAccessibilityDelegate(role(android.widget.RadioButton.class, true, on));
             flow.addView(view);
@@ -353,7 +363,7 @@ final class Ink {
         view.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         view.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         view.setMinHeight(dp(TOUCH));
-        var shape = fill(wash, 6);
+        var shape = fill(wash, SMALL);
         shape.setStroke(dp(1), soft);
         view.setBackground(shape);
         pad(view, 14, 10, 14, 10);
@@ -374,9 +384,9 @@ final class Ink {
     ProgressBar progress() {
         var bar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
-        bar.setProgressTintList(ColorStateList.valueOf(ink));
+        bar.setProgressTintList(ColorStateList.valueOf(marker));
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(soft));
-        bar.setIndeterminateTintList(ColorStateList.valueOf(ink));
+        bar.setIndeterminateTintList(ColorStateList.valueOf(marker));
         return bar;
     }
 
@@ -393,8 +403,8 @@ final class Ink {
         // The bar ignores a minimum height; padding makes it tall enough to grab.
         bar.setPadding(bar.getPaddingLeft(), dp(16), bar.getPaddingRight(), dp(16));
         bar.setContentDescription(label);
-        bar.setProgressTintList(ColorStateList.valueOf(ink));
-        bar.setThumbTintList(ColorStateList.valueOf(ink));
+        bar.setProgressTintList(ColorStateList.valueOf(blue));
+        bar.setThumbTintList(ColorStateList.valueOf(blue));
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(soft));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             private boolean touching;
@@ -422,8 +432,29 @@ final class Ink {
         return shape;
     }
 
-    void act(View view, Runnable action) {
-        view.setBackground(ripple(null, ink, new ColorDrawable(ink)));
+    /** A card with a thin edge. */
+    GradientDrawable card(int edge) {
+        var shape = fill(wash, CARD);
+        shape.setStroke(dp(1), edge);
+        return shape;
+    }
+
+    /** Gold that can be read: the bright one disappears on white. */
+    int gold() { return dark ? marker : 0xFF8A6220; }
+
+    /** The name of the academy, as on its site and apps. */
+    TextView brand(CharSequence value, float size) {
+        var view = text(value, size, gold(), false);
+        view.setTypeface(context.getResources().getFont(R.font.cinzel_bold));
+        view.setTextDirection(View.TEXT_DIRECTION_LTR);
+        view.setLetterSpacing(0.06f);
+        return view;
+    }
+
+    void act(View view, Runnable action) { act(view, null, action); }
+
+    private void act(View view, GradientDrawable surface, Runnable action) {
+        view.setBackground(ripple(surface, ink, surface == null ? new ColorDrawable(ink) : fill(ink, CARD)));
         view.setFocusable(true);
         view.setOnClickListener(ignored -> action.run());
     }

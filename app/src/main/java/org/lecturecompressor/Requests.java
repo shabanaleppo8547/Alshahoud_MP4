@@ -14,15 +14,20 @@ final class Requests {
 
     static Strategy.Request of(JobSpec spec, List<double[]> ranges) {
         var mode = switch (spec.mode) {
+            case BOARD -> Strategy.Mode.BOARD;
+            case HIGHEST -> Strategy.Mode.HIGHEST;
+            case HIGH -> Strategy.Mode.HIGH;
+            case BALANCED -> Strategy.Mode.BALANCED;
             case MAXIMUM -> Strategy.Mode.MAXIMUM;
+            case UNIFORM -> Strategy.Mode.UNIFORM;
             case LOSSLESS -> Strategy.Mode.LOSSLESS;
             case TARGET -> Strategy.Mode.TARGET;
             case CUSTOM -> Strategy.Mode.CUSTOM;
             default -> Strategy.Mode.SMART;
         };
         return new Strategy.Request(mode, spec.compat, spec.shortEdge, spec.stricter, spec.fps,
-                spec.targetMB, spec.codec, spec.preset, spec.crf, spec.videoKbps, spec.keySeconds,
-                spec.silent, spec.audioKbps, ranges);
+                spec.targetMB, spec.codec, spec.preset, spec.crf, spec.videoKbps, spec.constantRate, spec.denoise,
+                spec.keySeconds, spec.silent, spec.audioKbps, ranges);
     }
 
     /** Output picture size for the requested short edge, never larger than the source. */
@@ -49,8 +54,11 @@ final class Requests {
         return (int) Math.max(150_000, Math.min(bps, 60_000_000));
     }
 
+    /** HDR needs H.265; where that may not be used, the picture gets ordinary colours instead. */
+    static boolean fastKeepsHdr(JobSpec spec, boolean hdr) { return hdr && fastUsesHevc(spec); }
+
     static boolean fastUsesHevc(JobSpec spec) {
-        return spec.compat != org.lecturecompressor.engine.Search.Compat.H264_ONLY
+        return !spec.h264Only() && spec.compat != org.lecturecompressor.engine.Search.Compat.H264_ONLY
                 && Engines.hardwareEncoder("video/hevc");
     }
 
@@ -72,7 +80,7 @@ final class Requests {
         var plan = job.plan();
         boolean audio = !info.audio().isEmpty() && !spec.silent;
         int[] size = dimensions(info.width(), info.height(), spec.shortEdge);
-        boolean hevc = info.hdr() || fastUsesHevc(spec);
+        boolean hevc = fastUsesHevc(spec);
         int bitrate = fastBitrate(size[0], size[1], info.fps(), info.videoBps(), hevc);
         if (plan != null) {
             // Fallback after the software encoder: aim near its size, with headroom for hardware.
@@ -83,6 +91,6 @@ final class Requests {
                 : info.audioCopyable() ? 0 : 192;
         return new HardwareExport.Request(Uri.parse(job.input()), hevc ? "video/hevc" : "video/avc",
                 size[0], size[1], info.width(), info.height(), bitrate, audio, audioKbps, true, info.hdr(),
-                info.durationMs(), ranges);
+                fastKeepsHdr(spec, info.hdr()), info.durationMs(), ranges);
     }
 }

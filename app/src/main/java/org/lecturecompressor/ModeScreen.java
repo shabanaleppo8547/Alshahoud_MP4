@@ -14,6 +14,7 @@ import java.util.function.IntConsumer;
 /** How to compress, and where the result has to play. */
 final class ModeScreen extends Screen {
     private static final int[] TARGETS = {100, 200, 300, 500};
+    private static final int[] BOARDS = {150, 200, 300, 450};
     private static final int[] SPEEDS = {R.string.speed_fastest, R.string.speed_fast, R.string.speed_medium,
             R.string.speed_careful, R.string.speed_slowest};
     private static final int[] RATES = {60, 50, 30, 25, 24, 15};
@@ -31,6 +32,9 @@ final class ModeScreen extends Screen {
     static CharSequence summary(Context context, Choices choices) {
         String mode = context.getString(Facts.mode(choices.mode));
         return switch (choices.mode) {
+            case BOARD -> mode + " · " + context.getString(R.string.board_summary,
+                    UiLocale.bytes(context, choices.boardMB * 1_000_000L));
+            case UNIFORM -> mode;
             case TARGET -> mode + " · " + UiLocale.bytes(context, choices.targetMB * 1_000_000L);
             case CUSTOM -> mode + " · " + Facts.ltr(UiLocale.codec(choices.codec.mime));
             default -> mode + " · " + context.getString(compat(choices.compat));
@@ -48,21 +52,47 @@ final class ModeScreen extends Screen {
     @Override CharSequence title() { return say(R.string.method); }
 
     @Override void build(LinearLayout page) {
-        ink.rule(page);
+        mode(page, JobSpec.Mode.BOARD, R.string.mode_board_detail);
+        if (choices.mode == JobSpec.Mode.BOARD) board(page);
         mode(page, JobSpec.Mode.SMART, R.string.mode_smart_detail);
+        group(page, R.string.modes_quality);
+        mode(page, JobSpec.Mode.HIGHEST, R.string.mode_highest_detail);
+        mode(page, JobSpec.Mode.HIGH, R.string.mode_high_detail);
+        mode(page, JobSpec.Mode.BALANCED, R.string.mode_balanced_detail);
         mode(page, JobSpec.Mode.MAXIMUM, R.string.mode_maximum_detail);
-        mode(page, JobSpec.Mode.FAST, R.string.mode_fast_detail);
+        group(page, R.string.modes_control);
         mode(page, JobSpec.Mode.TARGET, R.string.mode_target_detail);
+        if (choices.mode == JobSpec.Mode.TARGET) target(page);
+        mode(page, JobSpec.Mode.UNIFORM, R.string.mode_uniform_detail);
+        mode(page, JobSpec.Mode.FAST, R.string.mode_fast_detail);
         mode(page, JobSpec.Mode.LOSSLESS, R.string.mode_lossless_detail);
+        if (choices.mode == JobSpec.Mode.LOSSLESS) ink.notice(page, say(R.string.lossless_warning), false);
         mode(page, JobSpec.Mode.CUSTOM, R.string.mode_custom_detail);
-        ink.gap(page, 24);
-        switch (choices.mode) {
-            case TARGET -> target(page);
-            case CUSTOM -> custom(page);
-            case LOSSLESS -> ink.notice(page, say(R.string.lossless_warning), false);
-            default -> { }
+        if (choices.mode == JobSpec.Mode.CUSTOM) custom(page);
+        else if (choices.mode != JobSpec.Mode.BOARD && choices.mode != JobSpec.Mode.UNIFORM) compatibility(page);
+    }
+
+    private void group(LinearLayout page, int title) {
+        ink.gap(page, 20);
+        page.addView(ink.heading(say(title)));
+        ink.gap(page, 10);
+    }
+
+    private void board(LinearLayout page) {
+        ink.gap(page, 6);
+        page.addView(ink.small(say(R.string.board_limit)));
+        ink.gap(page, 8);
+        var labels = new ArrayList<String>();
+        int selected = -1;
+        for (int i = 0; i < BOARDS.length; i++) {
+            labels.add(UiLocale.bytes(app, BOARDS[i] * 1_000_000L));
+            if (BOARDS[i] == choices.boardMB) selected = i;
         }
-        if (choices.mode != JobSpec.Mode.CUSTOM) compatibility(page);
+        page.addView(ink.segments(labels, selected, index -> {
+            choices.boardMB = BOARDS[index];
+            refresh();
+        }));
+        ink.gap(page, 16);
     }
 
     private void mode(LinearLayout page, JobSpec.Mode mode, int detail) {
@@ -76,7 +106,6 @@ final class ModeScreen extends Screen {
         ink.gap(page, 8);
         page.addView(ink.heading(say(R.string.compat)));
         ink.gap(page, 8);
-        ink.rule(page);
         boolean av1 = Engines.device().av1();
         for (var value : Search.Compat.values()) {
             boolean enabled = value != Search.Compat.AV1 || av1;
@@ -131,14 +160,29 @@ final class ModeScreen extends Screen {
         }
 
         section(page, R.string.rate_control);
-        page.addView(ink.segments(List.of(say(R.string.constant_quality), say(R.string.fixed_bitrate)),
-                choices.videoKbps == 0 ? 0 : 1, index -> {
-                    choices.videoKbps = index == 0 ? 0 : 1000;
-                    refresh();
-                }));
+        var controls = new ArrayList<>(List.of(say(R.string.constant_quality), say(R.string.average_bitrate)));
+        // SVT-AV1 has no dependable constant bitrate for files.
+        boolean steady = choices.codec != Recipe.Codec.AV1;
+        if (steady) controls.add(say(R.string.constant_bitrate));
+        choices.constantRate &= steady;
+        page.addView(ink.segments(controls, choices.videoKbps == 0 ? 0 : choices.constantRate ? 2 : 1, index -> {
+            if (index == 0) choices.videoKbps = 0;
+            else if (choices.videoKbps == 0) choices.videoKbps = 1200;
+            choices.constantRate = index == 2;
+            refresh();
+        }));
+        ink.gap(page, 6);
+        page.addView(ink.small(say(choices.videoKbps == 0 ? R.string.constant_quality_detail
+                : choices.constantRate ? R.string.constant_bitrate_detail : R.string.average_bitrate_detail)));
         ink.gap(page, 12);
         if (choices.videoKbps == 0) quality(page);
         else number(page, R.string.video_bitrate, choices.videoKbps, 50, 60_000, value -> choices.videoKbps = value);
+
+        ink.gap(page, 22);
+        ink.choice(page, say(R.string.denoise), say(R.string.denoise_detail), true, choices.denoise, true, () -> {
+            choices.denoise = !choices.denoise;
+            refresh();
+        });
 
         section(page, R.string.encoder_speed);
         var speeds = new ArrayList<CharSequence>();
@@ -180,7 +224,6 @@ final class ModeScreen extends Screen {
         page.addView(ink.small(say(R.string.key_frames_detail)));
 
         ink.gap(page, 24);
-        ink.rule(page);
         ink.link(page, say(R.string.versions), VersionsScreen.summary(app, choices),
                 () -> app.push(new VersionsScreen(app)));
         ink.link(page, say(R.string.sound), SoundScreen.summary(app, choices),

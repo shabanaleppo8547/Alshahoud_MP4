@@ -18,15 +18,16 @@ public final class Frames {
 
     /**
      * Reads every {@code every}-th frame of {@code [from, from + length)} from the input, scaled to
-     * width x height. {@code input} is a path or {@link Ffmpeg#SOURCE}.
+     * width x height. {@code input} is a path or {@link Ffmpeg#SOURCE}; {@code look} holds more
+     * filters, each followed by a comma, or is empty.
      */
     public static Set read(Ffmpeg ffmpeg, Control control, String input, double from, double length,
-                           int every, int width, int height, int limit) throws IOException {
+                           int every, int width, int height, int limit, String look) throws IOException {
         var args = new ArrayList<>(List.of("-v", "error", "-nostdin"));
         if (from > 0) args.addAll(List.of("-ss", seconds(from)));
         if (length > 0) args.addAll(List.of("-t", seconds(length)));
         String filter = (every > 1 ? "select=not(mod(n\\," + every + "))," : "")
-                + "scale=" + width + ":" + height + ":flags=bicubic,format=yuv420p";
+                + "scale=" + width + ":" + height + ":flags=bicubic," + look + "format=yuv420p";
         args.addAll(List.of("-i", input, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filter,
                 "-fps_mode", "passthrough", "-frames:v", Integer.toString(limit),
                 "-f", "rawvideo", "pipe:1"));

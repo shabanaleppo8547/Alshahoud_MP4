@@ -81,7 +81,7 @@ final class QueueScreen extends Screen {
         var row = ink.row();
         var picture = new ImageView(app);
         picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        picture.setBackground(ink.fill(ink.wash, 6));
+        picture.setBackground(ink.fill(ink.wash, Ink.SMALL));
         picture.setClipToOutline(true);
         picture.setImportantForAccessibility(ImageView.IMPORTANT_FOR_ACCESSIBILITY_NO);
         app.thumbnails.show(picture, job.input());

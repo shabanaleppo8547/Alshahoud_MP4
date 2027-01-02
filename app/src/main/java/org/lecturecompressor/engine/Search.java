@@ -43,7 +43,6 @@ public final class Search {
     private final List<Window> windows = new ArrayList<>();
     private int width;
     private int height;
-    private double outputFps;
     private int threads;
     private Consumer<Trial> observer = trial -> {};
 
@@ -97,13 +96,11 @@ public final class Search {
         return result;
     }
 
-    /** Decodes the reference frames for the output picture size. */
-    public void prepare(List<double[]> ranges, int count, double length, int width, int height,
-                        double outputFps) throws IOException {
-        this.width = width;
-        this.height = height;
-        this.outputFps = outputFps;
-        double rate = outputFps > 0 ? outputFps : source.fps() > 0 ? source.fps() : 30;
+    /** Decodes the reference frames: what an encoder that loses nothing would show. */
+    public void prepare(List<double[]> ranges, int count, double length, Recipe recipe) throws IOException {
+        width = recipe.width();
+        height = recipe.height();
+        double rate = recipe.fps() > 0 ? recipe.fps() : source.fps() > 0 ? source.fps() : 30;
         // About three measured frames per second, offset from whole seconds so that I, P and B
         // frames all get sampled.
         int every = Math.max(1, (int) Math.round(rate / 3) | 1);
@@ -114,7 +111,7 @@ public final class Search {
             var args = new ArrayList<>(List.of("-v", "error", "-nostdin", "-y",
                     "-ss", Frames.seconds(position[0]), "-t", Frames.seconds(position[1]),
                     "-i", Ffmpeg.SOURCE, "-map", "0:v:0", "-an", "-sn", "-dn",
-                    "-vf", referenceFilter(every), "-fps_mode", "passthrough",
+                    "-vf", referenceFilter(recipe, every), "-fps_mode", "passthrough",
                     "-f", "rawvideo", reference.getPath()));
             ffmpeg.execute(args, control);
             int frames = (int) (reference.length() / frameSize());
@@ -123,15 +120,11 @@ public final class Search {
         if (windows.isEmpty()) throw new IOException("No frames to sample");
     }
 
-    private String referenceFilter(int every) {
-        String filter = "";
-        if (width != source.width() || height != source.height()) {
-            filter = "scale=" + width + ":" + height + ":flags=lanczos+accurate_rnd,";
-        }
-        if (outputFps > 0 && (source.fps() <= 0 || outputFps < source.fps() - 0.01)) {
-            filter += "fps=" + Frames.seconds(outputFps) + ",";
-        }
-        return filter + "select=not(mod(n\\," + every + ")),format=yuv420p";
+    private String referenceFilter(Recipe recipe, int every) {
+        var filters = new ArrayList<>(recipe.pictureFilters(source));
+        filters.add("select=not(mod(n\\," + every + "))");
+        filters.add("format=yuv420p");
+        return String.join(",", filters);
     }
 
     private int frameSize() {
@@ -202,8 +195,7 @@ public final class Search {
     }
 
     private Quality.Score measure(Window window, File encoded) throws IOException {
-        boolean denoise = features.noise() > 0.7;
-        var quality = new Quality(width, height, denoise);
+        var quality = new Quality(width, height, features.grainy());
         var args = List.of("-v", "error", "-nostdin", "-i", encoded.getPath(), "-map", "0:v:0",
                 "-vf", "select=not(mod(n\\," + window.every() + ")),format=yuv420p",
                 "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1");

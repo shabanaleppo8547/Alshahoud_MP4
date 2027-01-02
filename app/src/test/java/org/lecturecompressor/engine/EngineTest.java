@@ -112,6 +112,63 @@ public final class EngineTest {
         for (int i = 0; i < soundBefore.size(); i++) assertEquals(soundBefore.get(i), soundAfter.get(i), 0.002);
     }
 
+    @Test public void boardLimitFollowsTheLength() {
+        assertEquals(300_000_000, Strategy.boardBytes(300, 1800));
+        assertEquals(10_000_000, Strategy.boardBytes(300, 60));
+        assertEquals(300_000_000, Strategy.boardBytes(0, 1800));
+    }
+
+    /** Whatever the pieces cost, the whole must fit: a busy lecture, and one that is calm at first. */
+    @Test public void cappedEncodeNeverExceedsItsLimit() {
+        var recipe = new Recipe(Recipe.Codec.H264, "medium", 25, 0, false, false, 1920, 1080, 0, 10, true, false,
+                1200, 22, 0);
+        for (double[] need : new double[][]{{2, 2, 2, 2, 2, 2}, {0.3, 0.3, 0.3, 4, 4, 4}, {5, 1, 1, 1, 1, 1},
+                {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, {3}}) {
+            var budget = new Encoder.Budget(recipe, 120 * need.length);
+            double limit = 1200 * 125.0 * 120 * need.length;
+            double total = 0;
+            for (double share : need) {
+                double quality = budget.quality();
+                long bytes;
+                for (int attempt = 0; ; attempt++) {
+                    assertTrue(quality >= 22 && quality <= Strategy.WORST_CRF);
+                    bytes = Math.round(share * 1200 * 125 * 120 * Math.pow(2, (25 - quality) / 4.5));
+                    double higher = budget.retry(bytes, 120, quality);
+                    if (higher <= quality || attempt == 3) break;
+                    quality = higher;
+                }
+                budget.spent(bytes, 120, quality);
+                total += bytes;
+            }
+            assertTrue(need[0] + ": " + total / limit, total <= limit);
+        }
+    }
+
+    /** White paper must stay nearly white, grey must stay grey, and lamps must not exceed white. */
+    @Test public void hdrBecomesOrdinaryBrightness() throws Exception {
+        assumeTrue("ffmpeg is not installed", run("ffmpeg", "-version"));
+        // Signal levels of 203 nits (white paper), about 50 nits and the brightest possible.
+        double[][] pq = {{0.5806, 0.91, 0.99}, {0.4400, 0.50, 0.60}, {1.0, 0.99, 1.0}};
+        double[][] hlg = {{0.75, 0.91, 0.99}, {0.50, 0.50, 0.60}, {1.0, 0.99, 1.0}};
+        for (String curve : new String[]{"smpte2084", "arib-std-b67"}) {
+            for (double[] level : curve.equals("smpte2084") ? pq : hlg) {
+                var info = new MediaInfo("mp4", 1000, 0, 0, "hevc", "yuv420p10le", "(tv, bt2020nc/bt2020/" + curve
+                        + ")", 64, 64, 30, 30, 0, 0, List.of(), 1);
+                int luma = (int) Math.round(64 + 876 * level[0]);
+                var process = new ProcessBuilder("ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=s=64x64:d=0.04:r=25,format=yuv420p10le,geq=lum=" + luma + ":cb=512:cr=512,"
+                                + "setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=" + curve
+                                + ":range=tv," + ToneMap.filter(info),
+                        "-frames:v", "1", "-f", "rawvideo", "-").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                byte[] picture = process.getInputStream().readAllBytes();
+                assertEquals(0, process.waitFor());
+                double shown = ((picture[32 * 64 + 32] & 255) - 16) / 219.0;
+                assertTrue(curve + " " + level[0] + " shows " + shown, shown >= level[1] && shown <= level[2]);
+                assertEquals("no colour cast", 128, picture[64 * 64 + 500] & 255, 1);
+            }
+        }
+    }
+
     private static boolean run(String... command) {
         try {
             var process = new ProcessBuilder(command).redirectErrorStream(true)

@@ -19,7 +19,7 @@ final class SettingsScreen extends Screen {
         page.addView(ink.heading(say(R.string.theme)));
         ink.gap(page, 10);
         page.addView(ink.segments(List.of(say(R.string.theme_system), say(R.string.theme_light),
-                say(R.string.theme_dark)), THEMES.indexOf(saved.getString("theme", "system")),
+                say(R.string.theme_dark)), THEMES.indexOf(saved.getString("theme", "dark")),
                 index -> change("theme", THEMES.get(index))));
         ink.gap(page, 28);
         page.addView(ink.heading(say(R.string.language)));
@@ -35,7 +35,6 @@ final class SettingsScreen extends Screen {
         ink.gap(page, 8);
         page.addView(ink.small(say(R.string.version, Facts.ltr(version()))));
         ink.gap(page, 16);
-        ink.rule(page);
         ink.link(page, say(R.string.licenses), say(R.string.licenses_detail), () -> app.push(new LicensesScreen(app)));
     }
 

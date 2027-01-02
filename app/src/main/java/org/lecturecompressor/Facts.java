@@ -56,7 +56,12 @@ final class Facts {
 
     static int mode(JobSpec.Mode mode) {
         return switch (mode) {
+            case BOARD -> R.string.mode_board;
             case SMART -> R.string.mode_smart;
+            case HIGHEST -> R.string.mode_highest;
+            case HIGH -> R.string.mode_high;
+            case BALANCED -> R.string.mode_balanced;
+            case UNIFORM -> R.string.mode_uniform;
             case MAXIMUM -> R.string.mode_maximum;
             case FAST -> R.string.mode_fast;
             case LOSSLESS -> R.string.mode_lossless;
@@ -69,9 +74,10 @@ final class Facts {
     /** The codec the finished video will have, or null while the trials have not decided. */
     static String codec(JobSpec spec, SourceInfo source, Strategy.Plan plan) {
         if (plan != null && plan.recipe() != null) return ltr(UiLocale.codec(plan.recipe().codec().mime));
+        if (spec.h264Only()) return ltr(UiLocale.codec(Recipe.Codec.H264.mime));
         if (spec.mode == JobSpec.Mode.CUSTOM) return ltr(UiLocale.codec(spec.codec.mime));
         if (spec.mode == JobSpec.Mode.FAST) {
-            return ltr(UiLocale.codec(source.hdr() || Requests.fastUsesHevc(spec)
+            return ltr(UiLocale.codec(Requests.fastUsesHevc(spec)
                     ? Recipe.Codec.HEVC.mime : Recipe.Codec.H264.mime));
         }
         return null;
@@ -84,9 +90,11 @@ final class Facts {
     }
 
     /** What happens to the sound, and why, before anything is encoded. */
-    static String sound(Context context, JobSpec spec, SourceInfo source, boolean copyable) {
+    static String sound(Context context, JobSpec spec, SourceInfo source, boolean copyable,
+                        boolean small) {
         if (!source.hasAudio()) return context.getString(R.string.sound_none);
         if (spec.silent) return context.getString(R.string.sound_removed);
+        if (small && copyable) return context.getString(R.string.sound_small);
         if (spec.audioKbps > 0) return context.getString(R.string.sound_convert_asked, spec.audioKbps);
         if (!copyable) {
             return context.getString(R.string.sound_convert_format, ltr(UiLocale.codec(source.audioCodec())));
@@ -99,11 +107,14 @@ final class Facts {
     }
 
     static String sound(Context context, Estimator.Item item) {
-        return sound(context, item.spec(), item.draft().source, item.draft().info.audioCopyable());
+        var info = item.draft().info;
+        return sound(context, item.spec(), item.draft().source, info.audioCopyable(),
+                item.measurable() && item.spec().audioKbps > 0 && info.audioWithin(item.spec().audioKbps));
     }
 
     static String sound(Context context, QueueStore.Job job) {
-        return sound(context, job.spec(), job.source(), MediaInfo.copyable(job.source().audioCodec()));
+        return sound(context, job.spec(), job.source(), MediaInfo.copyable(job.source().audioCodec()),
+                job.plan() != null && job.spec().audioKbps > 0 && job.plan().audio() == Strategy.Audio.COPIED);
     }
 
     /** File name with the version it stands for. */

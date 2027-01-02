@@ -37,6 +37,11 @@ public record MediaInfo(String container, long durationMs, double startSeconds, 
         return audio.stream().allMatch(track -> copyable(track.codec()));
     }
 
+    /** True when no sound track is noticeably larger than the given bitrate. */
+    public boolean audioWithin(int kbps) {
+        return audio.stream().allMatch(track -> track.bps() > 0 && track.bps() <= kbps * 1100L);
+    }
+
     private static final Pattern INPUT = Pattern.compile("^Input #0, (\\S+), from ");
     private static final Pattern DURATION = Pattern.compile(
             "Duration: (N/A|(\\d+):(\\d+):(\\d+)\\.(\\d+))(?:, start: (-?[0-9.]+))?, bitrate: (N/A|(\\d+) kb/s)");

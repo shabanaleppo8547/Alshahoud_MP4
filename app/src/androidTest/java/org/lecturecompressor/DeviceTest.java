@@ -88,6 +88,57 @@ public final class DeviceTest {
         }
     }
 
+    /** What a user gets without changing anything. */
+    private static JobSpec boardSpec(int perHalfHour) {
+        var spec = JobSpec.defaults().edit();
+        spec.mode = JobSpec.Mode.BOARD;
+        spec.compat = Search.Compat.H264_ONLY;
+        spec.targetMB = perHalfHour;
+        spec.audioKbps = 96;
+        return spec.build();
+    }
+
+    @Test public void boardModeStaysBelowItsLimitAndPlaysEverywhere() throws Exception {
+        CompressionService.chunkSeconds = 4;
+        for (String name : new String[]{"board", "smalltext", "motion720", "hdr"}) {
+            var job = finish(enqueue(name, boardSpec(300)), "board-" + name);
+            assertComplete(job);
+            var info = probe(Uri.parse(job.output().uri()));
+            assertEquals(name, "h264", info.videoCodec());
+            assertTrue(name, info.pixelFormat().startsWith("yuv420p") && !info.hdr() && !info.tenBit());
+            long limit = org.lecturecompressor.engine.Strategy.boardBytes(300, job.source().durationMs() / 1000.0);
+            assertTrue(name + " " + job.output().bytes() + " of " + limit, job.output().bytes() <= limit);
+        }
+    }
+
+    @Test public void qualityLevelsAndBitrateModesWork() throws Exception {
+        for (var mode : new JobSpec.Mode[]{JobSpec.Mode.HIGHEST, JobSpec.Mode.HIGH, JobSpec.Mode.BALANCED,
+                JobSpec.Mode.UNIFORM}) {
+            var spec = boardSpec(0).edit();
+            spec.mode = mode;
+            assertComplete(finish(enqueue("smalltext", spec.build()), "level-" + mode));
+        }
+        for (boolean constant : new boolean[]{false, true}) {
+            var spec = boardSpec(0).edit();
+            spec.mode = JobSpec.Mode.CUSTOM;
+            spec.preset = "veryfast";
+            spec.videoKbps = 800;
+            spec.constantRate = constant;
+            spec.denoise = true;
+            spec.audioKbps = 48;
+            assertComplete(finish(enqueue("smalltext", spec.build()), constant ? "cbr" : "vbr"));
+        }
+    }
+
+    @Test public void fastMethodTurnsHdrIntoOrdinaryColours() throws Exception {
+        var spec = boardSpec(0).edit();
+        spec.mode = JobSpec.Mode.FAST;
+        var job = finish(enqueue("hdr", spec.build()), "fast-hdr");
+        // Emulators and some phones cannot decode or convert HDR; then it must fail cleanly.
+        if (job.state() == QueueStore.State.COMPLETE) assertTrue(!probe(Uri.parse(job.output().uri())).hdr());
+        else assertEquals(QueueStore.State.FAILED, job.state());
+    }
+
     @Test public void alreadyCompactVideoIsNotReencoded() throws Exception {
         var job = finish(enqueue("compact", JobSpec.defaults()), "smart-compact");
         assertEquals(QueueStore.State.SKIPPED, job.state());
@@ -230,7 +281,7 @@ public final class DeviceTest {
     @Test public void screenshots() throws Exception {
         var preferences = UiLocale.preferences(app);
         var lecture = enqueueWithoutStarting("board");
-        for (String[] look : new String[][]{{"ar", "light"}, {"en", "dark"}}) {
+        for (String[] look : new String[][]{{"ar", "dark"}, {"en", "light"}}) {
             preferences.edit().putString("language", look[0]).putString("theme", look[1]).commit();
             scenario.close();
             scenario = ActivityScenario.launch(MainActivity.class);
@@ -240,6 +291,11 @@ public final class DeviceTest {
             waitForText(look[0].equals("ar") ? "عاين عينة قبل الضغط" : "Preview a sample", 240_000);
             SystemClock.sleep(1500);
             shot("setup-" + look[0]);
+            scenario.onActivity(activity -> activity.push(new ModeScreen(activity)));
+            SystemClock.sleep(1500);
+            shot("modes-" + look[0]);
+            scenario.onActivity(MainActivity::pop);
+            SystemClock.sleep(1500);
             click(look[0].equals("ar") ? "عاين عينة قبل الضغط" : "Preview a sample");
             waitForText(look[0].equals("ar") ? "أنشئ عينة من هنا" : "Make a sample here", 30_000);
             SystemClock.sleep(25_000);
@@ -292,7 +348,7 @@ public final class DeviceTest {
     }
 
     private QueueStore.Job enqueueWithoutStarting(String name) throws Exception {
-        return prepare(name, JobSpec.defaults());
+        return prepare(name, boardSpec(300));
     }
 
     private QueueStore.Job enqueue(String name, JobSpec spec) throws Exception {

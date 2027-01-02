@@ -13,7 +13,7 @@ final class SizeBars extends LinearLayout {
         long largest = Math.max(1, Math.max(beforeBytes, afterBytes));
         entry(ink, before, beforeBytes, (float) beforeBytes / largest, ink.soft);
         ink.gap(this, 10);
-        entry(ink, after, afterBytes, (float) afterBytes / largest, ink.ink);
+        entry(ink, after, afterBytes, (float) afterBytes / largest, ink.marker);
     }
 
     private void entry(Ink ink, CharSequence label, long bytes, float share, int color) {
@@ -33,7 +33,7 @@ final class SizeBars extends LinearLayout {
         Bar(Ink ink, float share, int color) {
             super(ink.context);
             this.share = Math.max(0.01f, share);
-            corner = ink.dp(2);
+            corner = ink.dp(4);
             paint.setColor(color);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }

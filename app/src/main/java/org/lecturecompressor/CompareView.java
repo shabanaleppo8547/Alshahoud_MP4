@@ -45,7 +45,7 @@ final class CompareView extends View {
         afterLabel = ink.context.getText(R.string.compressed);
         setContentDescription(ink.context.getText(R.string.compare_description));
         setFocusable(true);
-        paint.setTypeface(ink.context.getResources().getFont(R.font.plex_semibold));
+        paint.setTypeface(ink.context.getResources().getFont(R.font.tajawal_bold));
         paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12,
                 getResources().getDisplayMetrics()));
         pinch = new ScaleGestureDetector(ink.context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -227,10 +227,10 @@ final class CompareView extends View {
         float x = onLeft ? left + ink.dp(8) : left + width - length - ink.dp(20);
         var metrics = paint.getFontMetrics();
         float height = metrics.descent - metrics.ascent + ink.dp(2);
-        paint.setColor(0xD917211D);
+        paint.setColor(0xD9071226);
         canvas.drawRoundRect(x, top + ink.dp(8), x + length + ink.dp(12), top + ink.dp(8) + height,
                 ink.dp(3), ink.dp(3), paint);
-        paint.setColor(0xFFF0EFE6);
+        paint.setColor(0xFFF4F1E8);
         canvas.drawText(value, x + ink.dp(6), top + ink.dp(9) - metrics.ascent, paint);
     }
 

@@ -1,46 +1,46 @@
 <resources>
     <!-- Colours repeat the ones in Ink.java for windows and dialogs drawn by Android itself. -->
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FBFBF8</item>
-        <item name="android:colorBackground">#FBFBF8</item>
-        <item name="android:colorAccent">#17211D</item>
-        <item name="android:textColorPrimary">#17211D</item>
-        <item name="android:textColorSecondary">#56615C</item>
-        <item name="android:statusBarColor">#FBFBF8</item>
-        <item name="android:navigationBarColor">#FBFBF8</item>
+        <item name="android:windowBackground">#F5F7FB</item>
+        <item name="android:colorBackground">#F5F7FB</item>
+        <item name="android:colorAccent">#0B1A33</item>
+        <item name="android:textColorPrimary">#0B1A33</item>
+        <item name="android:textColorSecondary">#53617A</item>
+        <item name="android:statusBarColor">#F5F7FB</item>
+        <item name="android:navigationBarColor">#F5F7FB</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:enforceNavigationBarContrast">false</item>
-        <item name="android:fontFamily">@font/plex</item>
+        <item name="android:fontFamily">@font/tajawal</item>
         <item name="android:alertDialogTheme">@style/DialogTheme</item>
     </style>
 
     <style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#15201B</item>
-        <item name="android:colorBackground">#15201B</item>
-        <item name="android:colorAccent">#F0EFE6</item>
-        <item name="android:textColorPrimary">#F0EFE6</item>
-        <item name="android:textColorSecondary">#A7B3AC</item>
-        <item name="android:statusBarColor">#15201B</item>
-        <item name="android:navigationBarColor">#15201B</item>
+        <item name="android:windowBackground">#071226</item>
+        <item name="android:colorBackground">#071226</item>
+        <item name="android:colorAccent">#E2B866</item>
+        <item name="android:textColorPrimary">#F4F1E8</item>
+        <item name="android:textColorSecondary">#A9B6CC</item>
+        <item name="android:statusBarColor">#071226</item>
+        <item name="android:navigationBarColor">#071226</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:enforceNavigationBarContrast">false</item>
-        <item name="android:fontFamily">@font/plex</item>
+        <item name="android:fontFamily">@font/tajawal</item>
         <item name="android:alertDialogTheme">@style/DialogThemeDark</item>
     </style>
 
     <style name="DialogTheme" parent="android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_light</item>
-        <item name="android:colorAccent">#17211D</item>
-        <item name="android:textColorPrimary">#17211D</item>
-        <item name="android:fontFamily">@font/plex</item>
+        <item name="android:colorAccent">#0B1A33</item>
+        <item name="android:textColorPrimary">#0B1A33</item>
+        <item name="android:fontFamily">@font/tajawal</item>
     </style>
 
     <style name="DialogThemeDark" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_dark</item>
-        <item name="android:colorAccent">#F0EFE6</item>
-        <item name="android:textColorPrimary">#F0EFE6</item>
-        <item name="android:fontFamily">@font/plex</item>
+        <item name="android:colorAccent">#E2B866</item>
+        <item name="android:textColorPrimary">#F4F1E8</item>
+        <item name="android:fontFamily">@font/tajawal</item>
     </style>
 </resources>

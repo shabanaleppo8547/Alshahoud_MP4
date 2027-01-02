@@ -2,6 +2,7 @@
 <resources>
     <!-- Navigation -->
     <string name="app_name">ضغط المحاضرات</string>
+    <string name="app_name_trial">ضاغط الشحود (تجريبي)</string>
     <string name="tab_new">جديد</string>
     <string name="tab_queue">قيد العمل</string>
     <string name="tab_history">السجل</string>
@@ -11,7 +12,7 @@
     <!-- Start page -->
     <string name="home_line_one">محاضرتك</string>
     <string name="home_line_two">بحجم أصغر</string>
-    <string name="home_copy">يجرّب التطبيق الإعدادات على الفيديو نفسه، ثم يختار أصغر ملف يُبقي الكتابة على اللوح واضحة.</string>
+    <string name="home_copy">صوّر السبورة واترك الباقي للتطبيق: كتابة واضحة، وصوت مفهوم، وملف صغير يسهل إرساله.</string>
     <string name="pick_video">اختر فيديو</string>
     <string name="pick_hint">يمكنك اختيار عدة فيديوهات معًا. لا يغيّر التطبيق الملف الأصلي ولا يحذفه.</string>
     <string name="extract_sound">الصوت فقط</string>
@@ -52,7 +53,7 @@
     <string name="target_generous">تبقى الجودة محفوظة بأقل من الحجم الذي طلبته، لذلك سيكون الملف أصغر.</string>
     <string name="target_impossible">هذا الحجم لا يكفي فيديو بهذا الطول. اختر حجمًا أكبر.</string>
     <string name="codec_impossible">لا تصلح هذه الإعدادات الاحترافية لهذا الفيديو على هذا الهاتف. اختر ترميزًا آخر.</string>
-    <string name="hdr_unsupported">هذا فيديو HDR، ولا يمكن الحفاظ على ألوانه بهذا الاختيار. الطريقة السريعة تحافظ عليها.</string>
+    <string name="hdr_unsupported">هذا فيديو HDR، ولا يمكن حفظه دون أي فقد بهذا الترميز. اسمح باستخدام H.265 أو اختر طريقة أخرى.</string>
     <string name="allow_hevc">اسمح باستخدام H.265</string>
     <string name="use_fast">استخدم الطريقة السريعة</string>
     <string name="lossless_warning">قد لا يصغر الملف الجديد، وقد يصبح أكبر من الأصل. ولا تشغّل بعض الأجهزة فيديو H.265 من دون فقد. وإن كان الأصل قد فقد بعض التفاصيل سابقًا فلن تعود.</string>
@@ -94,10 +95,36 @@
 
     <!-- Method -->
     <string name="method">طريقة الضغط</string>
-    <string name="mode_smart">ذكية</string>
-    <string name="mode_smart_detail">موصى بها. تجد أصغر ملف يُبقي الكتابة واضحة.</string>
-    <string name="mode_maximum">أقصى ضغط</string>
-    <string name="mode_maximum_detail">جودة قريبة جدًا من الأصل. تجرّب إعدادات أكثر وتستغرق وقتًا أطول.</string>
+    <string name="mode_board">السبورة</string>
+    <string name="mode_board_detail">الأنسب للمحاضرات المصوّرة على اللوح. تُبقي الكتابة واضحة ضمن حدّ للحجم، وتُخرج ملف H.264 واحدًا يعمل على كل الأجهزة.</string>
+    <string name="board_limit">الحد الأعلى لكل 30 دقيقة. قد يكون الملف أصغر إذا كفاه حجم أقل.</string>
+    <string name="board_summary">حتى %1$s لكل 30 دقيقة</string>
+    <string name="board_ceiling">لن يتجاوز هذا الملف %1$s.</string>
+    <string name="board_tight">هذا الحد ضيّق على هذا الفيديو، وقد تفقد الكتابة الدقيقة بعض وضوحها. لأفضل وضوح اختر %1$s لكل 30 دقيقة، أو صوّر بإضاءة أقوى.</string>
+    <string name="modes_quality">اختر مستوى الجودة</string>
+    <string name="modes_control">خيارات أخرى</string>
+    <string name="mode_highest">أعلى جودة</string>
+    <string name="mode_highest_detail">أقرب ما يكون إلى الأصل، مع صوته كما هو. ملف كبير.</string>
+    <string name="mode_high">جودة عالية</string>
+    <string name="mode_high_detail">لا يكاد يُلاحظ فرق حتى عند التقريب.</string>
+    <string name="mode_balanced">متوازن</string>
+    <string name="mode_balanced_detail">كتابة واضحة وحجم معقول، من دون حدّ للحجم.</string>
+    <string name="mode_uniform">نتيجة موحّدة</string>
+    <string name="mode_uniform_detail">إعدادات ثابتة بمرمّز التطبيق نفسه، لتكون الصورة واحدة أيًا كان الهاتف.</string>
+    <string name="average_bitrate">معدل متوسط (VBR)</string>
+    <string name="constant_bitrate">معدل ثابت (CBR)</string>
+    <string name="constant_quality_detail">CRF: يتغيّر الحجم حسب محتوى الفيديو، وتبقى الجودة ثابتة.</string>
+    <string name="average_bitrate_detail">مرحلتان: الأولى تحلّل الفيديو والثانية تضغطه، فيكون الحجم معروفًا والجودة موزّعة جيدًا. يستغرق وقتًا أطول.</string>
+    <string name="constant_bitrate_detail">المعدل نفسه في كل لحظة. للبث فقط، لأن جودته أقل بالحجم نفسه.</string>
+    <string name="denoise">تنقية ضجيج الكاميرا</string>
+    <string name="denoise_detail">تزيل الحبيبات الخفيفة قبل الضغط فيصغر الملف، دون تنعيم الكتابة.</string>
+    <string name="hdr_converted">صُوّر هذا الفيديو بنظام HDR. ستُحوَّل ألوانه لتظهر صحيحة على كل الأجهزة.</string>
+    <string name="sound_small">يُنسخ كما هو، لأن حجمه صغير أصلًا</string>
+    <string name="slogan">تعلّم بعمق .. لتتميّز بثقة</string>
+    <string name="mode_smart">ذكية تلقائية</string>
+    <string name="mode_smart_detail">تختار أصغر ملف يُبقي الكتابة واضحة، بلا حدّ للحجم.</string>
+    <string name="mode_maximum">أصغر حجم</string>
+    <string name="mode_maximum_detail">تجرّب إعدادات أكثر وأبطأ للوصول إلى أصغر ملف تبقى كتابته مقروءة.</string>
     <string name="mode_fast">سريعة</string>
     <string name="mode_fast_detail">تستخدم المرمّز المدمج في الهاتف. أسرع، لكن الملف أكبر.</string>
     <string name="mode_target">حجم محدد</string>
@@ -109,9 +136,9 @@
     <string name="mode_audio">الصوت فقط</string>
     <string name="compat">أين سيُشغَّل الفيديو؟</string>
     <string name="compat_h264">على كل الأجهزة (H.264)</string>
-    <string name="compat_h264_detail">الهواتف والحواسيب والتلفزيونات القديمة أيضًا. ملفات أكبر.</string>
+    <string name="compat_h264_detail">موصى به. يعمل على الهواتف والحواسيب والتلفزيونات القديمة أيضًا.</string>
     <string name="compat_hevc">على الأجهزة الحديثة (H.264 أو H.265)</string>
-    <string name="compat_hevc_detail">موصى به. يُستخدم H.265 فقط عندما يوفّر مساحة أكبر بوضوح.</string>
+    <string name="compat_hevc_detail">ملفات أصغر أحيانًا. يُستخدم H.265 فقط عندما يوفّر مساحة أكبر بوضوح.</string>
     <string name="compat_av1">على الهواتف الجديدة (مع AV1)</string>
     <string name="compat_av1_detail">أصغر الملفات، لكن إنتاجها أبطأ بكثير. يحتاج تشغيلها بسلاسة إلى هاتف جديد.</string>
     <string name="av1_unavailable">ترميز AV1 غير متاح على هذا الهاتف (نظام 32 بت).</string>
@@ -120,7 +147,6 @@
     <string name="target_each">ينطبق الحجم على كل نسخة على حدة.</string>
     <string name="rate_control">الجودة</string>
     <string name="constant_quality">جودة ثابتة</string>
-    <string name="fixed_bitrate">معدل بت محدد</string>
     <string name="crf_value">\u2066CRF %1$d\u2069</string>
     <string name="crf_detail">حرّك المؤشر نحو النهاية لجودة أعلى وملف أكبر. كلما قلّ رقم CRF زادت الجودة.</string>
     <string name="video_bitrate">معدل بت الفيديو (kb/s)</string>
@@ -162,7 +188,7 @@
     <string name="sound_keep">الصوت الأصلي كما هو</string>
     <string name="sound_keep_detail">يُنسخ دون إعادة ترميز ما دام ملف MP4 يقبله</string>
     <string name="sound_convert">تحويل الصوت إلى AAC</string>
-    <string name="sound_convert_detail">يصغّر حجم الصوت مع فقد بسيط في جودته</string>
+    <string name="sound_convert_detail">يصغّر حجم الصوت. يكفي \u206696 kb/s\u2069 لكلام واضح.</string>
     <string name="sound_remove">إزالة الصوت</string>
     <string name="sound_remove_detail">يُحفظ الفيديو صامتًا</string>
     <string name="sound_only">الصوت فقط</string>
@@ -287,7 +313,7 @@
     <string name="problem_system">لم يسمح Android بالعمل في الخلفية الآن. حاول لاحقًا والتطبيق مفتوح.</string>
     <string name="problem_output">لم يجتز الملف الجديد الفحص، لذلك لم يُحفظ. جرّب إعدادات أخرى.</string>
     <string name="problem_not_worth">هذا الفيديو مضغوط جيدًا أصلًا، ولن يوفّر ضغطه مجددًا مساحة تُذكر.</string>
-    <string name="problem_hdr">لا يمكن الحفاظ على ألوان فيديو HDR هذا بهذه الطريقة. الطريقة السريعة تحافظ عليها.</string>
+    <string name="problem_hdr">لا يمكن حفظ فيديو HDR دون أي فقد بهذا الترميز. اختر طريقة أخرى.</string>
     <string name="problem_target">الحجم المحدد لا يكفي فيديو بهذا الطول.</string>
     <string name="problem_queue">تعذّرت قراءة قائمة العمل أو حفظها. تحقق من المساحة الفارغة في الهاتف.</string>
     <string name="notification_channel">تقدّم الضغط</string>
@@ -316,10 +342,10 @@
     <string name="language_ar">العربية</string>
     <string name="language_en">English</string>
     <string name="about">عن التطبيق</string>
-    <string name="about_copy">تطبيق مجاني يصغّر فيديوهات المحاضرات مع إبقاء الكتابة واضحة.</string>
+    <string name="about_copy">تطبيق من أكاديمية الشحود يصغّر فيديوهات المحاضرات ويُبقي الكتابة على السبورة واضحة.</string>
     <string name="version">الإصدار %1$s</string>
     <string name="licenses">التراخيص</string>
-    <string name="licenses_detail">FFmpeg وx264 وx265 وSVT-AV1 وMedia3 وخط Plex</string>
+    <string name="licenses_detail">FFmpeg وx264 وx265 وSVT-AV1 وMedia3 وخطّا Tajawal وCinzel</string>
 
     <plurals name="minutes">
         <item quantity="zero">%1$d دقيقة</item>

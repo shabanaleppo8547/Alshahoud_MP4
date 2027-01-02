@@ -1,7 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F0EFE6"
-        android:pathData="M45,33.5Q45,30 48.2,31.8L70.2,44.8Q73,46.5 70.2,48.2L48.2,61.2Q45,63 45,59.5Z" />
-    <path android:fillColor="#F5D45F"
-        android:pathData="M33,70.5Q52,67.6 76,69.4L74.6,75.6Q54,74 34.4,76.8Z" />
+    <!-- A board with a play sign, and the marker line below it. -->
+    <path android:strokeColor="#E2B866" android:strokeWidth="3.6" android:strokeLineJoin="round"
+        android:pathData="M31,35L77,35Q80,35 80,38L80,64Q80,67 77,67L31,67Q28,67 28,64L28,38Q28,35 31,35Z" />
+    <path android:fillColor="#F4F1E8"
+        android:pathData="M48.5,43.6Q48.5,41.6 50.3,42.6L62.4,49.6Q64.2,51 62.4,52.3L50.3,59.4Q48.5,60.4 48.5,58.4Z" />
+    <path android:strokeColor="#E2B866" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M42,76.5L66,76.5" />
 </vector>

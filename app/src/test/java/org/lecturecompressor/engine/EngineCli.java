@@ -24,6 +24,10 @@ public final class EngineCli {
         int edge = 0;
         int target = 0;
         int crf = 23;
+        int kbps = 0;
+        int audio = 0;
+        boolean constant = false;
+        boolean denoise = false;
         int chunk = 120;
         boolean stricter = false;
         boolean force = true;
@@ -40,6 +44,10 @@ public final class EngineCli {
                 case "preset" -> preset = pair[1];
                 case "edge" -> edge = Integer.parseInt(pair[1]);
                 case "target" -> target = Integer.parseInt(pair[1]);
+                case "kbps" -> kbps = Integer.parseInt(pair[1]);
+                case "audio" -> audio = Integer.parseInt(pair[1]);
+                case "constant" -> constant = Boolean.parseBoolean(pair[1]);
+                case "denoise" -> denoise = Boolean.parseBoolean(pair[1]);
                 case "crf" -> crf = Integer.parseInt(pair[1]);
                 case "chunk" -> chunk = Integer.parseInt(pair[1]);
                 case "stricter" -> stricter = Boolean.parseBoolean(pair[1]);
@@ -66,8 +74,8 @@ public final class EngineCli {
         } else {
             ranges.add(new double[]{from, end});
         }
-        var request = new Strategy.Request(mode, compat, edge, stricter, 0, target, codec, preset, crf, 0, 0,
-                false, 0, ranges);
+        var request = new Strategy.Request(mode, compat, edge, stricter, 0, target, codec, preset, crf, kbps,
+                constant, denoise, 0, false, audio, ranges);
         var strategy = new Strategy(ffmpeg, control, work,
                 new Strategy.Device(true, true, false, 0));
         var plan = strategy.plan(info, features, request, input.length(), p -> {});

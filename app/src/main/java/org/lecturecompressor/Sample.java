@@ -6,6 +6,7 @@ import android.net.Uri;
 import org.lecturecompressor.engine.Control;
 import org.lecturecompressor.engine.Ffmpeg;
 import org.lecturecompressor.engine.MediaInfo;
+import org.lecturecompressor.engine.Recipe;
 import org.lecturecompressor.engine.Strategy;
 
 import java.io.File;
@@ -59,8 +60,8 @@ record Sample(File clip, List<File> original, List<File> encoded, long startMs, 
         int every = Math.max(1, (int) Math.round(fps / 4));
         int limit = (int) Math.ceil(length / 1000.0 * fps / every);
         limit = Math.max(1, Math.min(limit, 24));
-        String pick = "select=not(mod(n\\," + every + ")),scale=" + recipe.width() + ":" + recipe.height()
-                + ":flags=lanczos+accurate_rnd,format=rgb24";
+        String pick = "select=not(mod(n\\," + every + "))," + Recipe.originalView(info, recipe.toneMapped(info),
+                recipe.width(), recipe.height()) + "format=rgb24";
         ffmpeg.execute(List.of("-v", "error", "-nostdin", "-y", "-ss", from, "-t", span, "-i",
                 Ffmpeg.SOURCE, "-map", "0:v:0", "-an", "-vf", pick, "-fps_mode", "passthrough",
                 "-frames:v", Integer.toString(limit), new File(folder, "a%03d.png").getPath()), control);

@@ -26,7 +26,6 @@ final class VersionsScreen extends Screen {
     @Override void build(LinearLayout page) {
         page.addView(ink.small(say(R.string.versions_detail)));
         ink.gap(page, 12);
-        ink.rule(page);
         boolean one = session.drafts.size() == 1;
         var source = one ? session.drafts.get(0).source : null;
         ink.choice(page, say(R.string.versions_original), one ? Facts.size(source.width(), source.height()) : null,
@@ -37,7 +36,6 @@ final class VersionsScreen extends Screen {
         ink.gap(page, 24);
         page.addView(ink.heading(say(R.string.versions_title)));
         ink.gap(page, 8);
-        ink.rule(page);
         for (var value : Rendition.values()) option(page, value, source);
         if (one && choices.renditions.contains(Rendition.BEST) && choices.renditions.contains(Rendition.P1080)
                 && java.util.Arrays.equals(Rendition.BEST.size(source), Rendition.P1080.size(source))) {

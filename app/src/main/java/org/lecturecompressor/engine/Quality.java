@@ -182,5 +182,11 @@ public final class Quality {
                         : new Floor(0.850, 0.920, 0.976, 36);
             };
         }
+
+        /**
+         * Small writing is still as legible as in the recording, though texture is softer. Set from
+         * zoomed side-by-side pictures of a filmed board; below this, thin strokes begin to suffer.
+         */
+        public static Floor readable() { return new Floor(0.970, 0.983, 0.994, 38); }
     }
 }

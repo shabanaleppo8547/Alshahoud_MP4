@@ -317,6 +317,7 @@ public final class MainActivity extends Activity {
             var cell = new FrameLayout(this);
             TextView word = current ? ink.marked(getText(value.label), 16)
                     : ink.text(getText(value.label), 16, ink.soft, true);
+            if (current) word.setTextColor(ink.gold());
             cell.addView(word, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
             cell.setMinimumHeight(ink.dp(52));
             cell.setSelected(current);
@@ -372,7 +373,7 @@ public final class MainActivity extends Activity {
         if (uris.isEmpty()) return;
         var choices = new Choices();
         choices.destination = Grants.folder(this);
-        if (pickSoundOnly) choices.sound = Choices.Sound.ONLY;
+        if (pickSoundOnly) choices.pick(Choices.Sound.ONLY);
         prepare(List.copyOf(uris), new Session(this, choices, ""), null);
     }
 

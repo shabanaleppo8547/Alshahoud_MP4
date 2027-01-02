@@ -17,6 +17,13 @@ public final class Analyzer {
      */
     public record Features(Kind kind, double motion, double detail, double noise, double bright,
                            int cuts, int samples) {
+        /**
+         * A camera's picture always moves a little; a screen recording stands still. Measuring and
+         * cleaning use the same answer: with two different limits, a slightly cleaner recording was
+         * held to a far stricter standard and came out larger than a noisy one.
+         */
+        public boolean grainy() { return noise > 0.25; }
+
         public boolean lecture() { return kind == Kind.BOARD || kind == Kind.SCREEN; }
     }
 
@@ -28,6 +35,8 @@ public final class Analyzer {
         // Small frames keep this light; noise is measured on a native-resolution crop instead.
         int width = even(Math.min(640, info.width()));
         int height = even((int) Math.round(width * (double) info.height() / info.width()));
+        // Thresholds below are meant for ordinary brightness; the HDR signal looks flat and dark.
+        String look = info.hdr() ? ToneMap.filter(info) + "," : "";
         int step = Math.max(1, (int) Math.round(Math.max(1, info.fps()) / 2));
         var motions = new ArrayList<Double>();
         var details = new ArrayList<Double>();
@@ -39,7 +48,7 @@ public final class Analyzer {
         for (int i = 0; i < count; i++) {
             double at = duration * (i + 0.5) / count;
             at = Math.max(0, Math.min(at, duration - 1.2));
-            var set = Frames.read(ffmpeg, control, Ffmpeg.SOURCE, at, 1.2, step, width, height, 2);
+            var set = Frames.read(ffmpeg, control, Ffmpeg.SOURCE, at, 1.2, step, width, height, 2, look);
             if (set.frames().isEmpty()) continue;
             byte[] first = set.frames().get(0);
             details.add(detail(first, width, height));

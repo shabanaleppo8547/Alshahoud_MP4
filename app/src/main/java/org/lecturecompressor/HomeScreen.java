@@ -11,11 +11,15 @@ final class HomeScreen extends Screen {
     @Override CharSequence title() { return say(R.string.tab_new); }
 
     @Override void build(LinearLayout page) {
-        ink.gap(page, 28);
-        var first = ink.text(say(R.string.home_line_one), 38, ink.ink, true);
+        ink.gap(page, 12);
+        page.addView(ink.brand("AL-SHAHOUD ACADEMY", 17));
+        ink.gap(page, 4);
+        page.addView(ink.small(say(R.string.slogan)));
+        ink.gap(page, 32);
+        var first = ink.text(say(R.string.home_line_one), 36, ink.ink, true);
         first.setAccessibilityHeading(true);
         page.addView(first);
-        page.addView(ink.marked(say(R.string.home_line_two), 38));
+        page.addView(ink.marked(say(R.string.home_line_two), 36));
         ink.gap(page, 16);
         page.addView(ink.text(say(R.string.home_copy), 17, ink.soft, false));
         ink.gap(page, 32);
@@ -24,7 +28,6 @@ final class HomeScreen extends Screen {
         page.addView(ink.small(say(R.string.pick_hint)));
         ink.gap(page, 32);
 
-        ink.rule(page);
         busy = CompressionService.busy();
         if (busy) {
             ink.link(page, say(R.string.home_running), say(R.string.home_running_detail),

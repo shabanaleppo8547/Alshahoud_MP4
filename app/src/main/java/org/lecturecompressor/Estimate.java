@@ -21,7 +21,9 @@ final class Estimate {
             value.put("recipe", new JSONObject().put("codec", r.codec()).put("preset", r.preset())
                     .put("crf", r.crf()).put("kbps", r.kbps()).put("lossless", r.lossless())
                     .put("tenBit", r.tenBit()).put("width", r.width()).put("height", r.height())
-                    .put("fps", r.fps()).put("key", r.keySeconds()));
+                    .put("fps", r.fps()).put("key", r.keySeconds())
+                    .put("denoise", r.denoise()).put("cbr", r.constant()).put("cap", r.capKbps())
+                    .put("finest", r.finestCrf()).put("threads", r.threads()));
         }
         var s = plan.score();
         if (s != null) {
@@ -37,7 +39,9 @@ final class Estimate {
         if (r != null) {
             recipe = new Recipe(Recipe.Codec.valueOf(r.getString("codec")), r.getString("preset"),
                     r.getInt("crf"), r.getInt("kbps"), r.getBoolean("lossless"), r.getBoolean("tenBit"),
-                    r.getInt("width"), r.getInt("height"), r.getDouble("fps"), r.getInt("key"));
+                    r.getInt("width"), r.getInt("height"), r.getDouble("fps"), r.getInt("key"),
+                    r.optBoolean("denoise"), r.optBoolean("cbr"), r.optInt("cap"), r.optInt("finest"),
+                    r.optInt("threads"));
         }
         Quality.Score score = null;
         var s = o.optJSONObject("score");

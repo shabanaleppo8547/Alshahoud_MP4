@@ -2,6 +2,7 @@
 <resources>
     <!-- Navigation -->
     <string name="app_name">Lecture Compressor</string>
+    <string name="app_name_trial">Al-Shahoud Compressor (trial)</string>
     <string name="tab_new">New</string>
     <string name="tab_queue">Queue</string>
     <string name="tab_history">History</string>
@@ -11,7 +12,7 @@
     <!-- Start page -->
     <string name="home_line_one">Your lecture,</string>
     <string name="home_line_two">much smaller</string>
-    <string name="home_copy">The app tries settings on your own video and picks the smallest file that keeps the writing on the board clear.</string>
+    <string name="home_copy">Film the board and leave the rest to the app: clear writing, clear speech and a small file that is easy to send.</string>
     <string name="pick_video">Choose a video</string>
     <string name="pick_hint">You can choose several at once. The originals are never changed or deleted.</string>
     <string name="extract_sound">Sound only</string>
@@ -52,7 +53,7 @@
     <string name="target_generous">The quality is kept with less than the size you asked for, so the file will be smaller.</string>
     <string name="target_impossible">This size is not enough for a video of this length. Choose a larger size.</string>
     <string name="codec_impossible">These professional settings do not work for this video on this phone. Choose another format.</string>
-    <string name="hdr_unsupported">This is an HDR video, and its colours cannot be kept with this choice. The fast method can keep them.</string>
+    <string name="hdr_unsupported">This is an HDR video and cannot be stored losslessly in this format. Allow H.265 or choose another method.</string>
     <string name="allow_hevc">Allow H.265</string>
     <string name="use_fast">Use the fast method</string>
     <string name="lossless_warning">The new file may not be smaller and can even be larger than the original. Lossless H.265 does not play on some devices. If the original has already lost detail, this does not bring it back.</string>
@@ -94,10 +95,36 @@
 
     <!-- Method -->
     <string name="method">Method</string>
-    <string name="mode_smart">Smart</string>
-    <string name="mode_smart_detail">Recommended. Finds the smallest file that keeps the writing clear.</string>
+    <string name="mode_board">Board</string>
+    <string name="mode_board_detail">Best for lectures filmed at a board. Keeps writing clear within a size limit, in one H.264 file that plays everywhere.</string>
+    <string name="board_limit">The most that 30 minutes may take. The file is smaller when less is enough.</string>
+    <string name="board_summary">up to %1$s per 30 minutes</string>
+    <string name="board_ceiling">This file will not exceed %1$s.</string>
+    <string name="board_tight">This limit is tight for this video, and fine writing may lose some clarity. For the clearest writing choose %1$s per 30 minutes, or film with more light.</string>
+    <string name="modes_quality">Choose a quality level</string>
+    <string name="modes_control">Other options</string>
+    <string name="mode_highest">Highest quality</string>
+    <string name="mode_highest_detail">As close to the original as possible, with its sound untouched. Large file.</string>
+    <string name="mode_high">High quality</string>
+    <string name="mode_high_detail">Hardly any difference, even zoomed in.</string>
+    <string name="mode_balanced">Balanced</string>
+    <string name="mode_balanced_detail">Clear writing at a reasonable size, without a size limit.</string>
+    <string name="mode_uniform">Same on every phone</string>
+    <string name="mode_uniform_detail">Fixed settings with the app’s own encoder, so the picture is the same whatever the phone.</string>
+    <string name="average_bitrate">Average rate (VBR)</string>
+    <string name="constant_bitrate">Constant rate (CBR)</string>
+    <string name="constant_quality_detail">CRF: the size follows the content, the quality stays the same.</string>
+    <string name="average_bitrate_detail">Two passes: the first studies the video, the second compresses it. Known size, well spread quality, more time.</string>
+    <string name="constant_bitrate_detail">The same rate at every moment. Only for streaming; quality is lower at the same size.</string>
+    <string name="denoise">Remove camera noise</string>
+    <string name="denoise_detail">Removes light grain before compressing, for a smaller file, without softening the writing.</string>
+    <string name="hdr_converted">This video was filmed in HDR. Its colours will be converted to look right on every device.</string>
+    <string name="sound_small">Copied as it is, because it is already small</string>
+    <string name="slogan">Learn deeply, stand out with confidence</string>
+    <string name="mode_smart">Smart automatic</string>
+    <string name="mode_smart_detail">Finds the smallest file that keeps the writing clear, without a size limit.</string>
     <string name="mode_maximum">Smallest file</string>
-    <string name="mode_maximum_detail">Quality very close to the original. Tries more settings and takes longer.</string>
+    <string name="mode_maximum_detail">Tries more and slower settings for the smallest file with readable writing.</string>
     <string name="mode_fast">Fast</string>
     <string name="mode_fast_detail">Uses the phone’s own encoder. Quick, but the file is larger.</string>
     <string name="mode_target">Target size</string>
@@ -109,9 +136,9 @@
     <string name="mode_audio">Sound only</string>
     <string name="compat">Where should it play?</string>
     <string name="compat_h264">Everywhere (H.264)</string>
-    <string name="compat_h264_detail">Old phones, computers and televisions. Larger files.</string>
+    <string name="compat_h264_detail">Recommended. Also plays on old phones, computers and televisions.</string>
     <string name="compat_hevc">Modern devices (H.264 or H.265)</string>
-    <string name="compat_hevc_detail">Recommended. H.265 is used only when it saves clearly more.</string>
+    <string name="compat_hevc_detail">Sometimes smaller. H.265 is used only when it saves clearly more.</string>
     <string name="compat_av1">Recent phones (AV1 allowed)</string>
     <string name="compat_av1_detail">Smallest files, but much slower to make. Needs a recent phone to play smoothly.</string>
     <string name="av1_unavailable">AV1 is not available on this phone (32-bit system).</string>
@@ -120,7 +147,6 @@
     <string name="target_each">The size applies to each version separately.</string>
     <string name="rate_control">Quality</string>
     <string name="constant_quality">Constant quality</string>
-    <string name="fixed_bitrate">Fixed video bitrate</string>
     <string name="crf_value">CRF %1$d</string>
     <string name="crf_detail">Move towards the end for better quality and a larger file. A lower CRF number means better quality.</string>
     <string name="video_bitrate">Video bitrate, in kb/s</string>
@@ -162,7 +188,7 @@
     <string name="sound_keep">Keep the original sound</string>
     <string name="sound_keep_detail">Copied without re-encoding whenever the MP4 file can hold it</string>
     <string name="sound_convert">Convert the sound to AAC</string>
-    <string name="sound_convert_detail">Makes the sound smaller, with some loss</string>
+    <string name="sound_convert_detail">Makes the sound smaller. 96 kb/s is enough for clear speech.</string>
     <string name="sound_remove">Remove the sound</string>
     <string name="sound_remove_detail">The video is saved silent</string>
     <string name="sound_only">Sound only</string>
@@ -287,7 +313,7 @@
     <string name="problem_system">Android did not allow work in the background right now. Try again later with the app open.</string>
     <string name="problem_output">The new file did not pass its check, so it was not saved. Try other settings.</string>
     <string name="problem_not_worth">This video is already well compressed. Compressing it again would save almost nothing.</string>
-    <string name="problem_hdr">The colours of this HDR video cannot be kept with this method. The fast method can keep them.</string>
+    <string name="problem_hdr">An HDR video cannot be stored losslessly in this format. Choose another method.</string>
     <string name="problem_target">The chosen size is not enough for a video of this length.</string>
     <string name="problem_queue">The list of work could not be read or saved. Check the free space on the phone.</string>
     <string name="notification_channel">Compression progress</string>
@@ -316,10 +342,10 @@
     <string name="language_ar">العربية</string>
     <string name="language_en">English</string>
     <string name="about">About</string>
-    <string name="about_copy">A free app that makes lecture videos smaller while keeping the writing readable.</string>
+    <string name="about_copy">An app by Al-Shahoud Academy that makes lecture videos smaller while keeping the board readable.</string>
     <string name="version">Version %1$s</string>
     <string name="licenses">Licences</string>
-    <string name="licenses_detail">FFmpeg, x264, x265, SVT-AV1, Media3 and the Plex font</string>
+    <string name="licenses_detail">FFmpeg, x264, x265, SVT-AV1, Media3, Tajawal and Cinzel fonts</string>
 
     <plurals name="minutes">
         <item quantity="one">%1$d minute</item>

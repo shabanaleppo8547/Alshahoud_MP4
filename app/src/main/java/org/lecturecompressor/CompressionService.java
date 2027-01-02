@@ -556,11 +556,11 @@ public final class CompressionService extends Service {
             HardwareExport.run(this, request, staging, current.control, percent -> meter.accept(percent / 100.0));
         } catch (ExportException error) {
             boolean encoder = error.errorCode >= 4001 && error.errorCode <= 4003;
-            if (!encoder || request.videoMime().equals("video/avc") || request.hdr()) throw error;
+            if (!encoder || request.videoMime().equals("video/avc") || request.keepHdr()) throw error;
             if (staging.exists() && !staging.delete()) throw new IOException("Could not replace output");
             var h264 = new HardwareExport.Request(request.input(), "video/avc", request.width(),
                     request.height(), request.sourceWidth(), request.sourceHeight(), request.videoBps(),
-                    request.audio(), request.audioKbps(), request.video(), false, request.durationMs(),
+                    request.audio(), request.audioKbps(), request.video(), request.hdr(), false, request.durationMs(),
                     request.ranges());
             HardwareExport.run(this, h264, staging, current.control, percent -> meter.accept(percent / 100.0));
         }

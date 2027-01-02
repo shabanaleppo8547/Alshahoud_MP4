@@ -79,7 +79,6 @@ final class TrimScreen extends Screen implements VideoPane.Listener {
         time(page, R.string.trim_to, end, value -> end = value);
 
         ink.gap(page, 20);
-        ink.rule(page);
         ink.choice(page, say(R.string.cut_middle), say(R.string.cut_middle_detail), true, cutting, true, () -> {
             cutting = !cutting;
             position = player.position();

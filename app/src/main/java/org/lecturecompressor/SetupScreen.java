@@ -89,7 +89,6 @@ final class SetupScreen extends Screen {
         } else {
             page.addView(ink.heading(say(R.string.versions_title)));
             ink.gap(page, 6);
-            ink.rule(page);
             for (var item : items) line(page, item);
             total(page);
         }
@@ -162,6 +161,11 @@ final class SetupScreen extends Screen {
         page.addView(trialBar);
         ink.gap(page, 8);
         page.addView(ink.small(say(R.string.trying_detail)));
+        if (item.spec().mode == JobSpec.Mode.BOARD) {
+            ink.gap(page, 6);
+            page.addView(ink.small(say(R.string.board_ceiling, UiLocale.bytes(app, Strategy.boardBytes(
+                    item.spec().targetMB, Session.keptMs(item.draft().source, item.spec()) / 1000.0)))));
+        }
         tick();
     }
 
@@ -176,7 +180,23 @@ final class SetupScreen extends Screen {
             return;
         }
         if (plan == null) return;
-        if (spec.mode == JobSpec.Mode.TARGET) {
+        if (plan.recipe() != null && plan.recipe().toneMapped(item.draft().info)) {
+            ink.notice(page, say(R.string.hdr_converted), false);
+        }
+        if (spec.mode == JobSpec.Mode.BOARD) {
+            if (plan.degrades()) {
+                double halfHours = Session.keptMs(item.draft().source, spec) / 1_800_000.0;
+                int better = (int) Math.ceil(plan.qualityBytes() / halfHours / 50_000_000) * 50;
+                ink.notice(page, say(R.string.board_tight, UiLocale.bytes(app, better * 1_000_000L)), true);
+                ink.gap(page, 8);
+                page.addView(ink.secondary(say(R.string.use_size, UiLocale.bytes(app, better * 1_000_000L)), () -> {
+                    session.choices.boardMB = better;
+                    refresh();
+                }));
+            } else if (!plan.floorMet()) {
+                ink.notice(page, say(R.string.floor_missed), true);
+            }
+        } else if (spec.mode == JobSpec.Mode.TARGET) {
             if (plan.degrades()) {
                 int better = (int) Math.ceil(plan.qualityBytes() * 1.04 / 1_000_000);
                 ink.notice(page, say(R.string.target_degrades, UiLocale.bytes(app, spec.targetMB * 1_000_000L),
@@ -189,7 +209,7 @@ final class SetupScreen extends Screen {
             } else if (plan.bytes() < spec.targetMB * 970_000L) {
                 ink.notice(page, say(R.string.target_generous), false);
             }
-        } else if (!plan.floorMet()) {
+        } else if (!plan.floorMet() && spec.mode != JobSpec.Mode.UNIFORM && spec.mode != JobSpec.Mode.CUSTOM) {
             ink.notice(page, say(R.string.floor_missed), true);
         }
     }
@@ -238,7 +258,6 @@ final class SetupScreen extends Screen {
             page.addView(row);
             versionRemarks(page, draft);
             ink.gap(page, 8);
-            ink.rule(page);
             var own = session.items(draft);
             if (own.isEmpty()) ink.notice(page, say(R.string.sound_none_skipped), true);
             for (var item : own) line(page, item);
@@ -341,7 +360,6 @@ final class SetupScreen extends Screen {
         ink.gap(page, 2);
         page.addView(ink.small(say(R.string.options_detail)));
         ink.gap(page, 8);
-        ink.rule(page);
         if (!choices.audioOnly()) {
             ink.link(page, say(R.string.method), ModeScreen.summary(app, choices), () -> app.push(new ModeScreen(app)));
             if (choices.versionsApply()) {
@@ -407,7 +425,7 @@ final class SetupScreen extends Screen {
     private ImageView picture(String name, String uri) {
         var view = new ImageView(app);
         view.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        view.setBackground(ink.fill(ink.wash, 6));
+        view.setBackground(ink.fill(ink.wash, Ink.SMALL));
         view.setClipToOutline(true);
         view.setContentDescription(say(R.string.picture_of, name));
         app.thumbnails.show(view, uri);

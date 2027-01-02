@@ -52,11 +52,13 @@ final class HardwareExport {
      * @param videoMime   requested output codec
      * @param videoBps    target bitrate
      * @param audioKbps   0 keeps the source audio (Media3 copies it when nothing changes it)
+     * @param hdr         the source is HDR
+     * @param keepHdr     the output stays HDR; otherwise it gets ordinary colours
      * @param ranges      kept parts of the source in seconds
      */
     record Request(Uri input, String videoMime, int width, int height, int sourceWidth, int sourceHeight,
                    int videoBps, boolean audio, int audioKbps, boolean video, boolean hdr,
-                   long durationMs, List<double[]> ranges) {}
+                   boolean keepHdr, long durationMs, List<double[]> ranges) {}
 
     private HardwareExport() {}
 
@@ -182,7 +184,10 @@ final class HardwareExport {
                     .setEffects(new Effects(List.of(), effects)).build());
         }
         var composition = new Composition.Builder(new EditedMediaItemSequence.Builder(clips).build());
-        if (request.hdr() && request.video()) composition.setHdrMode(Composition.HDR_MODE_KEEP_HDR);
+        if (request.hdr() && request.video()) {
+            composition.setHdrMode(request.keepHdr() ? Composition.HDR_MODE_KEEP_HDR
+                    : Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL);
+        }
         return composition.build();
     }
 

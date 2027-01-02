@@ -59,7 +59,7 @@ public final class Encoder {
     private List<Chunk> chunks(Job job) {
         var result = new ArrayList<Chunk>();
         // Without an index, seeking is not exact; two-pass keeps one rate plan per kept range.
-        boolean split = source.seekable() && job.video().kbps() == 0;
+        boolean split = source.seekable() && !job.video().twoPass();
         for (var range : job.ranges()) {
             double length = range[1] - range[0];
             int pieces = split ? (int) Math.max(1, Math.ceil(length / job.chunkSeconds() - 0.25)) : 1;
@@ -85,15 +85,28 @@ public final class Encoder {
             double pictureless = 0;
             double done = 0;
             int index = 0;
+            var budget = new Budget(job.video(), total);
             for (var chunk : chunks(job)) {
                 File file = new File(work, "v" + index + ".mkv");
                 File count = new File(work, "v" + index + ".frames");
                 index++;
                 if (!file.isFile() || !count.isFile()) {
                     double before = done;
-                    encodeChunk(job.video(), chunk, file, count,
-                            position -> progress.accept(0.97 * (before + position) / total));
+                    double[] shown = {0};
+                    double quality = budget.quality();
+                    for (int attempt = 0; ; attempt++) {
+                        encodeChunk(job.video(), quality, chunk, file, count, position -> {
+                            // A repeated piece does not move the progress backwards.
+                            shown[0] = Math.max(shown[0], position);
+                            progress.accept(0.97 * (before + shown[0]) / total);
+                        });
+                        double higher = budget.retry(file.length(), chunk.length(), quality);
+                        if (higher <= quality || attempt == 3) break;
+                        quality = higher;
+                    }
+                    writeText(new File(work, "v" + (index - 1) + ".crf"), Double.toString(quality));
                 }
+                budget.spent(file.length(), chunk.length(), readQuality(index - 1, job.video()));
                 long held = readLong(count);
                 frames += held;
                 done += chunk.length();
@@ -137,7 +150,76 @@ public final class Encoder {
         return result;
     }
 
-    private void encodeChunk(Recipe recipe, Chunk chunk, File file, File count, DoubleConsumer position)
+    private double readQuality(int index, Recipe recipe) throws IOException {
+        File file = new File(work, "v" + index + ".crf");
+        if (!file.isFile()) return recipe.crf();
+        try {
+            return Double.parseDouble(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                    StandardCharsets.UTF_8).trim());
+        } catch (NumberFormatException error) {
+            throw new IOException("Damaged work file", error);
+        }
+    }
+
+    /**
+     * Keeps a constant-quality encode below {@link Recipe#capKbps}. Every piece starts from the
+     * planned quality; when the pieces so far have used more or less than their share, the next one
+     * is made smaller or better. Compared with two passes over the whole lecture this takes half the time and
+     * can be resumed, and calm parts leave their unused bits to busy ones.
+     */
+    static final class Budget {
+        private final Recipe recipe;
+        private double left;
+        private double seconds;
+        /** Size of the lecture per second at the planned quality, learned from finished pieces. */
+        private double rate;
+        private double weight;
+
+        Budget(Recipe recipe, double seconds) {
+            this.recipe = recipe;
+            this.seconds = seconds;
+            left = recipe.capKbps() * 125.0 * seconds;
+        }
+
+        private boolean off() { return recipe.capKbps() <= 0; }
+
+        /** Steps of x264's scale that halve the size of a filmed board; 6 is the textbook value. */
+        private static final double HALVING = 4;
+
+        private static double shrink(double crf) { return Math.pow(2, -crf / HALVING); }
+
+        double quality() {
+            if (off() || rate <= 0) return recipe.crf();
+            double allowed = Math.max(1, left) / seconds;
+            double more = HALVING * Strategy.log2(rate / allowed);
+            return Math.min(Strategy.WORST_CRF, Math.max(recipe.finestCrf(), round(recipe.crf() + more)));
+        }
+
+        /** A higher value when this piece took so much that the rest would have to suffer for it. */
+        double retry(long bytes, double length, double quality) {
+            if (off() || quality >= Strategy.WORST_CRF) return quality;
+            double rest = seconds - length;
+            double allowed = left * length / seconds;
+            // The last piece has nobody to borrow from; earlier ones may take half as much again.
+            if (rest < 1 ? bytes <= left : bytes <= allowed * 1.5) return quality;
+            double goal = rest < 1 ? left * 0.97 : allowed * 1.2;
+            return Math.min(Strategy.WORST_CRF, round(quality + Math.max(0.5, HALVING * Strategy.log2(bytes / goal))));
+        }
+
+        void spent(long bytes, double length, double quality) {
+            if (off()) return;
+            left -= bytes;
+            seconds = Math.max(0.001, seconds - length);
+            double planned = bytes / length / shrink(quality - recipe.crf());
+            // Recent pieces say more about what comes next.
+            weight = weight * 0.7 + length;
+            rate += (planned - rate) * length / weight;
+        }
+
+        private static double round(double value) { return Math.ceil(value * 4) / 4; }
+    }
+
+    private void encodeChunk(Recipe recipe, double quality, Chunk chunk, File file, File count, DoubleConsumer position)
             throws IOException {
         File partial = new File(work, file.getName() + ".part");
         var args = new ArrayList<>(List.of("-v", "error", "-nostdin", "-y", "-progress", "pipe:1",
@@ -158,6 +240,8 @@ public final class Encoder {
         }
         args.addAll(List.of("-map", "0:v:0", "-an", "-sn", "-dn"));
         var encoding = new ArrayList<>(recipe.videoArgs(source, threads));
+        int constant = encoding.indexOf("-crf") + 1;
+        if (constant > 0) encoding.set(constant, String.format(java.util.Locale.ROOT, "%.2f", quality));
         if (indexed) {
             // Before a late-starting picture, input seeking hands out that picture's first
             // seconds; trimming by time keeps each frame in exactly one chunk.
@@ -181,7 +265,7 @@ public final class Encoder {
                 position.accept(Math.min(chunk.length(), frames[0] / rate));
             }
         };
-        if (recipe.kbps() > 0) {
+        if (recipe.twoPass()) {
             var first = new ArrayList<>(args);
             first.addAll(List.of("-pass", "1", "-passlogfile", new File(work, "twopass").getPath(), "-y",
                     partial.getPath()));
