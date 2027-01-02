@@ -137,7 +137,7 @@ public final class EngineTest {
         var recipe = new Recipe(Recipe.Codec.H264, "medium", 25, 0, false, false, 1920, 1080, 0, 10, true, false,
                 1200, 22, 0);
         for (double[] need : new double[][]{{2, 2, 2, 2, 2, 2}, {0.3, 0.3, 0.3, 4, 4, 4}, {5, 1, 1, 1, 1, 1},
-                {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, {3}}) {
+                {0.5, 0.5, 0.5, 0.5, 0.5, 0.5}, {3}, {7, 7, 7}, {7}}) {
             var budget = new Encoder.Budget(recipe, 120 * need.length);
             double limit = 1200 * 125.0 * 120 * need.length;
             double total = 0;
@@ -145,7 +145,7 @@ public final class EngineTest {
                 double quality = budget.quality();
                 long bytes;
                 for (int attempt = 0; ; attempt++) {
-                    assertTrue(quality >= 22 && quality <= Strategy.WORST_CRF);
+                    assertTrue(quality >= 22 && quality <= Encoder.Budget.LAST_RESORT);
                     bytes = Math.round(share * 1200 * 125 * 120 * Math.pow(2, (25 - quality) / 4.5));
                     double higher = budget.retry(bytes, 120, quality);
                     if (higher <= quality || attempt == 3) break;

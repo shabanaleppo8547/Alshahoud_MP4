@@ -175,6 +175,12 @@ public final class Encoder {
         private double rate;
         private double weight;
 
+        /**
+         * The limit is a promise, so it holds even where {@link Strategy#WORST_CRF} is not enough.
+         * Only footage full of movement gets here, and the plan has already warned about it.
+         */
+        static final double LAST_RESORT = 44;
+
         Budget(Recipe recipe, double seconds) {
             this.recipe = recipe;
             this.seconds = seconds;
@@ -192,18 +198,20 @@ public final class Encoder {
             if (off() || rate <= 0) return recipe.crf();
             double allowed = Math.max(1, left) / seconds;
             double more = HALVING * Strategy.log2(rate / allowed);
-            return Math.min(Strategy.WORST_CRF, Math.max(recipe.finestCrf(), round(recipe.crf() + more)));
+            return Math.min(LAST_RESORT, Math.max(recipe.finestCrf(), round(recipe.crf() + more)));
         }
 
         /** A higher value when this piece took so much that the rest would have to suffer for it. */
         double retry(long bytes, double length, double quality) {
-            if (off() || quality >= Strategy.WORST_CRF) return quality;
+            if (off() || quality >= LAST_RESORT) return quality;
             double rest = seconds - length;
             double allowed = left * length / seconds;
             // The last piece has nobody to borrow from; earlier ones may take half as much again.
             if (rest < 1 ? bytes <= left : bytes <= allowed * 1.5) return quality;
             double goal = rest < 1 ? left * 0.97 : allowed * 1.2;
-            return Math.min(Strategy.WORST_CRF, round(quality + Math.max(0.5, HALVING * Strategy.log2(bytes / goal))));
+            // Coarse pictures shrink more slowly, and every attempt costs the whole piece again.
+            double halving = quality >= 30 ? 7 : HALVING;
+            return Math.min(LAST_RESORT, round(quality + Math.max(0.5, halving * Strategy.log2(bytes / goal))));
         }
 
         void spent(long bytes, double length, double quality) {
