@@ -139,7 +139,10 @@ final class Ink {
         view.setTypeface(strong ? bold : regular);
         view.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         view.setTextDirection(direction());
-        view.setIncludeFontPadding(false);
+        // Tajawal declares less height than its letters use: without the padding the first line
+        // loses its hamzas and dots.
+        view.setIncludeFontPadding(true);
+        view.setLineSpacing(0, 1.15f);
         return view;
     }
 
@@ -237,7 +240,7 @@ final class Ink {
         view.setTextSize(size);
         view.setTextColor(color);
         view.setTypeface(bold);
-        view.setIncludeFontPadding(false);
+        view.setIncludeFontPadding(true);
         view.setGravity(Gravity.CENTER);
         view.setTextDirection(direction());
         view.setMinHeight(dp(TOUCH));

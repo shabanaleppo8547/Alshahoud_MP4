@@ -197,7 +197,7 @@
     <string name="sound_none_skipped">This video has no sound, so it will be skipped.</string>
     <string name="sound_removed">Will be removed</string>
     <string name="sound_copied">Original sound copied without re-encoding</string>
-    <string name="sound_convert_asked">Converted to AAC at %1$d kb/s, as you chose</string>
+    <string name="sound_convert_asked">Converted to AAC at %1$d kb/s</string>
     <string name="sound_convert_format">Will be converted to AAC, because %1$s sound does not play reliably in MP4 files</string>
     <string name="sound_convert_join">Will be converted to AAC, because the fast method has to join two parts</string>
     <string name="sound_convert_named">%1$s: the sound is in %2$s, which does not play reliably in MP4 files, so it will be converted to AAC.</string>

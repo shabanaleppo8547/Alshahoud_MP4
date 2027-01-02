@@ -197,7 +197,7 @@
     <string name="sound_none_skipped">لا يوجد صوت في هذا الفيديو، لذلك سيُتخطى.</string>
     <string name="sound_removed">سيُزال</string>
     <string name="sound_copied">يُنسخ الصوت الأصلي دون إعادة ترميز</string>
-    <string name="sound_convert_asked">يُحوَّل إلى AAC بمعدل \u2066%1$d kb/s\u2069 حسب اختيارك</string>
+    <string name="sound_convert_asked">يُحوَّل إلى AAC بمعدل \u2066%1$d kb/s\u2069</string>
     <string name="sound_convert_format">سيُحوَّل إلى AAC، لأن صوت %1$s لا يعمل على كل الأجهزة داخل ملف MP4</string>
     <string name="sound_convert_join">سيُحوَّل إلى AAC، لأن الطريقة السريعة تدمج جزأين</string>
     <string name="sound_convert_named">%1$s: الصوت بترميز %2$s، وهو لا يعمل على كل الأجهزة داخل ملف MP4، لذلك سيُحوَّل إلى AAC.</string>
