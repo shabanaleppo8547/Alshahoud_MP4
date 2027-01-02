@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -60,6 +61,10 @@ public final class CompressionService extends Service {
     static final String EXTRA_JOB = "job";
     private static final String CHANNEL = "exports";
     private static final int NOTIFICATION = 37;
+    private static final int STOPPED = 38;
+    /** Percent of the battery that is always left to the user. */
+    static final int BATTERY_STOP = 30;
+    private static final int BATTERY_RESUME = 35;
     /** Longest piece encoded in one go; device tests shorten it to exercise resuming. */
     static int chunkSeconds = 120;
     private static final Object RECOVERY_LOCK = new Object();
@@ -199,7 +204,20 @@ public final class CompressionService extends Service {
                 UiLocale.context(this).getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW));
         thermal = status -> applyThermal(status);
         power.addThermalStatusListener(thermal);
+        // While the job waits for a charger the processor may sleep, and the regular check with it.
+        registerReceiver(charger, new IntentFilter(Intent.ACTION_POWER_CONNECTED));
     }
+
+    private final BroadcastReceiver charger = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            var current = running;
+            if (current == null) return;
+            // The battery report may still say "unplugged" at this moment.
+            current.control.hold(Control.Hold.BATTERY, false);
+            current.syncWake();
+            refreshNotification();
+        }
+    };
 
     private void applyThermal(int status) {
         var current = running;
@@ -208,19 +226,29 @@ public final class CompressionService extends Service {
         else if (status <= PowerManager.THERMAL_STATUS_MODERATE) current.control.hold(Control.Hold.HEAT, false);
     }
 
-    /** Below 10% and not charging, the job waits instead of draining the phone. */
+    private static Intent battery(Context context) {
+        return context.getApplicationContext().registerReceiver(null,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    static boolean charging(Context context) {
+        var status = battery(context);
+        return status != null && status.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
+    /** Hours of work must not leave the user with an empty phone: without a charger it waits early. */
     private void applyBattery() {
         var current = running;
         if (current == null || !current.holdable) return;
-        var status = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        var status = battery(this);
         if (status == null) return;
         int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
         boolean plugged = status.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
         if (level < 0 || scale <= 0) return;
         double share = (double) level / scale;
-        if (plugged || share >= 0.15) current.control.hold(Control.Hold.BATTERY, false);
-        else if (share < 0.10) current.control.hold(Control.Hold.BATTERY, true);
+        if (plugged || share * 100 >= BATTERY_RESUME) current.control.hold(Control.Hold.BATTERY, false);
+        else if (share * 100 <= BATTERY_STOP) current.control.hold(Control.Hold.BATTERY, true);
     }
 
     private final Runnable watch = new Runnable() {
@@ -277,6 +305,7 @@ public final class CompressionService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        notifications.cancel(STOPPED);
         if (!draining) {
             draining = true;
             main.post(watch);
@@ -326,6 +355,12 @@ public final class CompressionService extends Service {
                 }
             });
         }
+    }
+
+    /** Jobs planned by an older version get today's speed, unless finished pieces would be lost. */
+    private static Recipe quicker(Recipe recipe, JobSpec spec, File work) {
+        return spec.mode == JobSpec.Mode.BOARD && recipe.codec() == Recipe.Codec.H264
+                && !new File(work, "v0.frames").isFile() ? recipe.withPreset(Strategy.BOARD_PRESET) : recipe;
     }
 
     private void process(Job first) throws IOException {
@@ -415,7 +450,13 @@ public final class CompressionService extends Service {
                     new Encoder(ffmpeg, current.control, work, info)
                             .run(new Encoder.Job(ranges, null, true, kbps, chunkSeconds), staging, meter::accept);
                 } else {
-                    var recipe = plan.recipe();
+                    var recipe = quicker(plan.recipe(), spec, work);
+                    if (!recipe.equals(plan.recipe())) {
+                        // Kept with the job, so that a resumed job recognises its finished pieces.
+                        var quick = plan.withRecipe(recipe);
+                        job = queue.update(id, old -> old.withPlan(quick));
+                        plan = quick;
+                    }
                     keepOnly(work, recipe, ranges);
                     try {
                         new Encoder(ffmpeg, current.control, work, info).run(new Encoder.Job(ranges, recipe,
@@ -716,11 +757,31 @@ public final class CompressionService extends Service {
         var current = running;
         if (current != null) current.control.cancel();
         stopForeground(STOP_FOREGROUND_REMOVE);
+        tellStopped();
         stopSelf();
+    }
+
+    /** Otherwise the user would find an unfinished queue in the morning without knowing why. */
+    private void tellStopped() {
+        Context local = UiLocale.context(this);
+        var open = new Intent(this, MainActivity.class).putExtra("open_queue", true)
+                .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String text = local.getString(R.string.time_limit);
+        try {
+            notifications.notify(STOPPED, new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_notification).setContentTitle(local.getText(R.string.app_name))
+                    .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(PendingIntent.getActivity(this, 3, open, PendingIntent.FLAG_IMMUTABLE
+                            | PendingIntent.FLAG_UPDATE_CURRENT))
+                    .setAutoCancel(true).build());
+        } catch (RuntimeException failure) {
+            Log.w("LectureExport", "Stop notification unavailable");
+        }
     }
 
     @Override public void onDestroy() {
         stopping = true;
+        unregisterReceiver(charger);
         main.removeCallbacks(watch);
         power.removeThermalStatusListener(thermal);
         var current = running;

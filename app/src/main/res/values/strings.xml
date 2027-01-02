@@ -126,7 +126,7 @@
     <string name="mode_maximum">Smallest file</string>
     <string name="mode_maximum_detail">Tries more and slower settings for the smallest file with readable writing.</string>
     <string name="mode_fast">Fast</string>
-    <string name="mode_fast_detail">Uses the phone’s own encoder. Quick, but the file is larger.</string>
+    <string name="mode_fast_detail">The phone’s own encoder: much quicker and easier on the battery. Fine writing may be less clear, so compare the result with the original.</string>
     <string name="mode_target">Target size</string>
     <string name="mode_target_detail">You choose the size, and the app tells you beforehand if quality would suffer.</string>
     <string name="mode_lossless">Lossless</string>
@@ -302,7 +302,7 @@
     <string name="state_skipped">Skipped</string>
     <string name="hold_user">Paused</string>
     <string name="hold_heat">Waiting for the phone to cool down</string>
-    <string name="hold_battery">Waiting for the charger; the battery is low</string>
+    <string name="hold_battery">Paused to save the battery. Connect the charger to continue</string>
     <string name="problem_interrupted">Android stopped the work. Try again.</string>
     <string name="problem_source">The original could not be read. It may have been moved, changed or deleted.</string>
     <string name="problem_space">There is not enough free space. Free some space and try again.</string>
@@ -359,4 +359,6 @@
         <item quantity="one">Make %1$d file</item>
         <item quantity="other">Make %1$d files</item>
     </plurals>
+    <string name="plug_in">This is long work for the processor. Connect the charger before you start. Without one, compressing pauses when the battery reaches %1$s.</string>
+    <string name="time_limit">Compressing stopped because Android limits how long apps may work in the background each day. What was done is kept. Open the app to continue.</string>
 </resources>

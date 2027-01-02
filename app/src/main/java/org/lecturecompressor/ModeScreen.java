@@ -54,6 +54,8 @@ final class ModeScreen extends Screen {
     @Override void build(LinearLayout page) {
         mode(page, JobSpec.Mode.BOARD, R.string.mode_board_detail);
         if (choices.mode == JobSpec.Mode.BOARD) board(page);
+        mode(page, JobSpec.Mode.FAST, R.string.mode_fast_detail);
+        if (choices.mode == JobSpec.Mode.FAST) board(page);
         mode(page, JobSpec.Mode.SMART, R.string.mode_smart_detail);
         group(page, R.string.modes_quality);
         mode(page, JobSpec.Mode.HIGHEST, R.string.mode_highest_detail);
@@ -64,7 +66,6 @@ final class ModeScreen extends Screen {
         mode(page, JobSpec.Mode.TARGET, R.string.mode_target_detail);
         if (choices.mode == JobSpec.Mode.TARGET) target(page);
         mode(page, JobSpec.Mode.UNIFORM, R.string.mode_uniform_detail);
-        mode(page, JobSpec.Mode.FAST, R.string.mode_fast_detail);
         mode(page, JobSpec.Mode.LOSSLESS, R.string.mode_lossless_detail);
         if (choices.mode == JobSpec.Mode.LOSSLESS) ink.notice(page, say(R.string.lossless_warning), false);
         mode(page, JobSpec.Mode.CUSTOM, R.string.mode_custom_detail);

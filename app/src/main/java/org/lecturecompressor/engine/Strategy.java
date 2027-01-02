@@ -26,6 +26,11 @@ public final class Strategy {
     /** Settings of {@link Mode#UNIFORM}; changing them changes what "the same everywhere" means. */
     private static final int UNIFORM_CRF = 24;
     private static final int UNIFORM_THREADS = 6;
+    /**
+     * Half the time of "medium" on a filmed board, for a difference of 0.4 VMAF at nearly the same
+     * size. Hour-long queues on a phone make the time and the battery matter more than that.
+     */
+    public static final String BOARD_PRESET = "fast";
     /** Beyond this, small writing is lost whatever the size. */
     static final int WORST_CRF = 36;
 
@@ -59,7 +64,12 @@ public final class Strategy {
      */
     public record Plan(Recipe recipe, Audio audio, int audioKbps, long bytes, long qualityBytes,
                        long sourceBytes, long seconds, Quality.Score score, boolean floorMet,
-                       boolean notWorth, boolean degrades, int trials) {}
+                       boolean notWorth, boolean degrades, int trials) {
+        public Plan withRecipe(Recipe value) {
+            return new Plan(value, audio, audioKbps, bytes, qualityBytes, sourceBytes, seconds, score, floorMet,
+                    notWorth, degrades, trials);
+        }
+    }
 
     /** The requested mode cannot be honoured for this file on this device. */
     public static final class Unsupported extends IOException {
@@ -197,7 +207,7 @@ public final class Strategy {
             double bestBytes = 0;
             var choices = new ArrayList<Search.Choice>();
             for (var codec : codecs) {
-                var base = new Recipe(codec, preset(codec, effort), 0, 0, false, tenBit, width, height, fps,
+                var base = new Recipe(codec, mode == Mode.BOARD ? BOARD_PRESET : preset(codec, effort), 0, 0, false, tenBit, width, height, fps,
                         keySeconds, denoise, false, 0, 0, 0);
                 choices.add(search.best(base, floor, effort));
             }

@@ -126,7 +126,7 @@
     <string name="mode_maximum">أصغر حجم</string>
     <string name="mode_maximum_detail">تجرّب إعدادات أكثر وأبطأ للوصول إلى أصغر ملف تبقى كتابته مقروءة.</string>
     <string name="mode_fast">سريعة</string>
-    <string name="mode_fast_detail">تستخدم المرمّز المدمج في الهاتف. أسرع، لكن الملف أكبر.</string>
+    <string name="mode_fast_detail">مرمّز الهاتف نفسه: أسرع بكثير وأوفر للبطارية. قد تكون الكتابة الدقيقة أقل وضوحًا، فقارن النتيجة بالأصل.</string>
     <string name="mode_target">حجم محدد</string>
     <string name="mode_target_detail">تختار الحجم، ويخبرك التطبيق مسبقًا إن كان سيضر بالجودة.</string>
     <string name="mode_lossless">دون أي فقد</string>
@@ -302,7 +302,7 @@
     <string name="state_skipped">جرى تخطيه</string>
     <string name="hold_user">متوقف مؤقتًا</string>
     <string name="hold_heat">ننتظر حتى يبرد الهاتف</string>
-    <string name="hold_battery">البطارية منخفضة، ننتظر توصيل الشاحن</string>
+    <string name="hold_battery">توقف مؤقت لحفظ البطارية. صِل الشاحن للمتابعة</string>
     <string name="problem_interrupted">أوقف Android العمل. حاول مجددًا.</string>
     <string name="problem_source">تعذّرت قراءة الملف الأصلي. ربما نُقل أو تغيّر أو حُذف.</string>
     <string name="problem_space">المساحة الفارغة لا تكفي. وفّر بعض المساحة ثم حاول مجددًا.</string>
@@ -371,4 +371,6 @@
         <item quantity="many">ابدأ (%1$d ملفًا)</item>
         <item quantity="other">ابدأ (%1$d ملف)</item>
     </plurals>
+    <string name="plug_in">هذا عمل طويل على المعالج. صِل الشاحن قبل البدء. من دون شاحن يتوقف الضغط مؤقتًا عندما تصل البطارية إلى %1$s.</string>
+    <string name="time_limit">توقف الضغط لأن أندرويد يحدّ عمل التطبيقات في الخلفية كل يوم. ما أُنجز محفوظ. افتح التطبيق للمتابعة.</string>
 </resources>

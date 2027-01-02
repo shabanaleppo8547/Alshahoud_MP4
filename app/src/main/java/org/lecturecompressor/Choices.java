@@ -68,7 +68,7 @@ final class Choices {
             if (rendition.label.equals(spec.rendition)) result.renditions.add(rendition);
         }
         if (spec.targetMB > 0) {
-            if (spec.mode == JobSpec.Mode.BOARD) result.boardMB = spec.targetMB;
+            if (spec.mode == JobSpec.Mode.BOARD || spec.mode == JobSpec.Mode.FAST) result.boardMB = spec.targetMB;
             else result.targetMB = spec.targetMB;
         }
         result.name = spec.name;
@@ -135,6 +135,7 @@ final class Choices {
         spec.destination = destination;
         spec.allowLarger = force;
         if (spec.mode == JobSpec.Mode.TARGET) spec.targetMB = targetMB;
+        if (spec.mode == JobSpec.Mode.FAST) spec.targetMB = boardMB;
         if (spec.mode == JobSpec.Mode.BOARD) {
             spec.targetMB = boardMB;
             if (draft.source.shortEdge() > BOARD_EDGE) spec.shortEdge = BOARD_EDGE;

@@ -60,6 +60,11 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 denoise, constant, capKbps, finestCrf, threads);
     }
 
+    public Recipe withPreset(String value) {
+        return new Recipe(codec, value, crf, kbps, lossless, tenBit, width, height, fps, keySeconds,
+                denoise, constant, capKbps, finestCrf, threads);
+    }
+
     public Recipe withBitrate(int value) {
         return new Recipe(codec, preset, crf, value, lossless, tenBit, width, height, fps, keySeconds,
                 denoise, constant, capKbps, finestCrf, threads);
@@ -131,7 +136,9 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 if (lossless) {
                     args.addAll(List.of("-qp", "0"));
                 } else {
-                    params += ":aq-mode=3:aq-strength=0.9:deblock=-1,-1:ref=4:bframes=6:b-adapt=2";
+                    params += ":aq-mode=3:aq-strength=0.9:deblock=-1,-1:bframes=6";
+                    // The exhaustive search would undo what a faster preset saves.
+                    if (!preset.endsWith("fast") && !preset.equals("faster")) params += ":ref=4:b-adapt=2";
                 }
                 if (constant) params += ":nal-hrd=cbr";
                 // At 4K a shorter lookahead saves about half a gigabyte of the phone's memory.

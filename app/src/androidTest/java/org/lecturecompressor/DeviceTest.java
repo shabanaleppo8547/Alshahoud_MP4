@@ -130,6 +130,25 @@ public final class DeviceTest {
         }
     }
 
+    /** Planned by 2.1.1: it must take today's speed once, and still know its pieces after a stop. */
+    @Test public void olderPlansGetTheQuickerPreset() throws Exception {
+        CompressionService.chunkSeconds = 4;
+        var job = enqueueWithoutStarting("board");
+        var recipe = new org.lecturecompressor.engine.Recipe(org.lecturecompressor.engine.Recipe.Codec.H264,
+                "medium", 26, 0, false, false, job.source().width(), job.source().height(), 0, 10, true, false,
+                1200, 22, 0);
+        var old = new org.lecturecompressor.engine.Strategy.Plan(recipe,
+                org.lecturecompressor.engine.Strategy.Audio.CONVERTED, 96, 1_000_000, 1_000_000,
+                job.source().bytes(), 30, new org.lecturecompressor.engine.Quality.Score(1, 1, 1, 1, 50, 1),
+                true, false, false, 1);
+        var planned = job.withPlan(old);
+        queue.add(List.of(planned));
+        CompressionService.start(app);
+        var done = finish(planned, "older-plan");
+        assertComplete(done);
+        assertEquals(org.lecturecompressor.engine.Strategy.BOARD_PRESET, done.plan().recipe().preset());
+    }
+
     @Test public void fastMethodTurnsHdrIntoOrdinaryColours() throws Exception {
         var spec = boardSpec(0).edit();
         spec.mode = JobSpec.Mode.FAST;
@@ -170,6 +189,8 @@ public final class DeviceTest {
         spec = JobSpec.defaults().edit();
         spec.mode = JobSpec.Mode.FAST;
         assertComplete(finish(enqueue("smalltext", spec.build()), "fast"));
+        spec.targetMB = 300;
+        assertComplete(finish(enqueue("smalltext", spec.build()), "fast-limited"));
 
         spec = JobSpec.defaults().edit();
         spec.mode = JobSpec.Mode.LOSSLESS;

@@ -118,6 +118,17 @@ public final class EngineTest {
         assertEquals(300_000_000, Strategy.boardBytes(0, 1800));
     }
 
+    @Test public void quickerPresetsAreNotSlowedDown() {
+        var info = new MediaInfo("mp4", 1000, 0, 0, "h264", "yuv420p", "(tv, bt709)", 1920, 1080, 30, 30, 0, 0,
+                List.of(), 1);
+        var recipe = new Recipe(Recipe.Codec.H264, "medium", 26, 0, false, false, 1920, 1080, 0, 10, true, false,
+                1200, 22, 0);
+        assertTrue(recipe.videoArgs(info, 0).toString().contains("b-adapt=2"));
+        var quick = recipe.withPreset(Strategy.BOARD_PRESET);
+        assertTrue(!quick.videoArgs(info, 0).toString().contains("b-adapt=2"));
+        assertEquals(recipe.capKbps(), quick.capKbps());
+    }
+
     /** Whatever the pieces cost, the whole must fit: a busy lecture, and one that is calm at first. */
     @Test public void cappedEncodeNeverExceedsItsLimit() {
         var recipe = new Recipe(Recipe.Codec.H264, "medium", 25, 0, false, false, 1920, 1080, 0, 10, true, false,

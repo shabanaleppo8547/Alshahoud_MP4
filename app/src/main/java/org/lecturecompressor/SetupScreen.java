@@ -21,6 +21,9 @@ final class SetupScreen extends Screen {
     private TextView trialText;
     private boolean deferred;
 
+    /** Seconds of work from which a charger is worth a warning. */
+    private static final int LONG_WORK = 10 * 60;
+
     SetupScreen(MainActivity app) {
         super(app);
         session = app.session;
@@ -54,6 +57,14 @@ final class SetupScreen extends Screen {
         }
         if (session.drafts.size() == 1) single(page, session.drafts.get(0));
         else many(page);
+        long seconds = 0;
+        for (var item : items) {
+            if (item.plan() != null) seconds += item.plan().seconds();
+        }
+        if (seconds > LONG_WORK && !CompressionService.charging(app)) {
+            ink.gap(page, 16);
+            ink.notice(page, say(R.string.plug_in, UiLocale.percent(app, CompressionService.BATTERY_STOP)), true);
+        }
         ink.gap(page, 28);
         settings(page);
     }
