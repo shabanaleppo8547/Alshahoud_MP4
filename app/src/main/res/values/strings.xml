@@ -361,4 +361,5 @@
     </plurals>
     <string name="plug_in">This is long work for the processor. Connect the charger before you start. Without one, compressing pauses when the battery reaches %1$s.</string>
     <string name="time_limit">Compressing stopped because Android limits how long apps may work in the background each day. What was done is kept. Open the app to continue.</string>
+    <string name="fast_limit">The size asked for per 30 minutes. It is approximate: the phone’s encoder may exceed it.</string>
 </resources>

@@ -81,7 +81,7 @@ final class ModeScreen extends Screen {
 
     private void board(LinearLayout page) {
         ink.gap(page, 6);
-        page.addView(ink.small(say(R.string.board_limit)));
+        page.addView(ink.small(say(choices.mode == JobSpec.Mode.FAST ? R.string.fast_limit : R.string.board_limit)));
         ink.gap(page, 8);
         var labels = new ArrayList<String>();
         int selected = -1;
