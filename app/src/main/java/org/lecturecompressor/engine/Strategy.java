@@ -30,7 +30,9 @@ public final class Strategy {
      * Half the time of "medium" on a filmed board, for a difference of 0.4 VMAF at nearly the same
      * size. Hour-long queues on a phone make the time and the battery matter more than that.
      */
-    public static final String BOARD_PRESET = "fast";
+    public static final String BOARD_PRESET = Recipe.BOARD;
+    /** Full encodes of a real filmed board were 1.22 to 1.28 times what three-second samples said. */
+    private static final double SAMPLE_GROWTH = 1.25;
     /** Beyond this, small writing is lost whatever the size. */
     static final int WORST_CRF = 36;
 
@@ -225,7 +227,10 @@ public final class Strategy {
                 var finest = best.trial();
                 var trial = finest;
                 // Trials only sample the lecture, so a choice at the very limit counts as above it.
-                double limit = kbps * 0.98;
+                // A filmed board also comes out larger than its samples; without this the finished
+                // piece is over the limit and has to be encoded a second time.
+                double growth = features.grainy() ? SAMPLE_GROWTH : 1;
+                double limit = kbps * 0.98 / growth;
                 // What fits is usually two to five steps away; how fast the size falls with each
                 // step depends on the noise that is left, so it is learned from the trials.
                 double slope = 0.25;
@@ -247,7 +252,8 @@ public final class Strategy {
                 if (kilobits(trial) > limit * 1.3) throw new Unsupported("target");
                 boolean reached = trial == finest ? best.reachedFloor() : readable.accepts(trial.worst());
                 var recipe = trial.recipe().withCap(kbps, finest.recipe().crf());
-                long bytes = Math.min(wanted, size(trial, seconds, audioBytes, recipe, 0));
+                long bytes = Math.min(wanted,
+                        Math.round(trial.videoBytesPerSecond() * growth * seconds * 1.005) + audioBytes + 4096);
                 return new Plan(recipe, audio, audioKbps, bytes, qualityBytes, sourceBytes,
                         time(trial, seconds, recipe), trial.worst(), reached, notWorth(bytes, sourceBytes),
                         !reached && trial != finest, done[0]);

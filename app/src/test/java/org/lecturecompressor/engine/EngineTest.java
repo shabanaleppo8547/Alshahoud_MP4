@@ -126,6 +126,9 @@ public final class EngineTest {
         assertTrue(recipe.videoArgs(info, 0).toString().contains("b-adapt=2"));
         var quick = recipe.withPreset(Strategy.BOARD_PRESET);
         assertTrue(!quick.videoArgs(info, 0).toString().contains("b-adapt=2"));
+        assertTrue(quick.videoArgs(info, 0).toString().contains("-preset, fast"));
+        // A video begun by 2.2.0 still gets exactly the settings of its finished pieces.
+        assertTrue(recipe.withPreset("fast").videoArgs(info, 0).toString().contains("bframes=6]"));
         assertEquals(recipe.capKbps(), quick.capKbps());
     }
 

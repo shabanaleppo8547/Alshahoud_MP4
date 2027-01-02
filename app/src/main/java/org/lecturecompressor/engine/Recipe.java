@@ -60,6 +60,12 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 denoise, constant, capKbps, finestCrf, threads);
     }
 
+    /**
+     * x264's "fast" with less searching. It has its own name because pieces made with different
+     * settings cannot be joined: jobs begun with plain "fast" must finish with it.
+     */
+    static final String BOARD = "board";
+
     public Recipe withPreset(String value) {
         return new Recipe(codec, value, crf, kbps, lossless, tenBit, width, height, fps, keySeconds,
                 denoise, constant, capKbps, finestCrf, threads);
@@ -117,7 +123,7 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
         double rate = fps > 0 ? fps : source.fps() > 0 ? source.fps() : 30;
         int key = (int) Math.max(30, Math.round(rate * keySeconds));
         int minKey = (int) Math.max(1, Math.round(rate));
-        args.addAll(List.of("-c:v", codec.encoder, "-preset", preset));
+        args.addAll(List.of("-c:v", codec.encoder, "-preset", preset.equals(BOARD) ? "fast" : preset));
         // Frames kept with their own times: x265 and SVT-AV1 budget bits by the base rate, which
         // would leave a variable-rate video far below the asked size.
         boolean uneven = fps <= 0 && source.fps() > 0 && source.baseRate() > source.fps() * 1.02;
@@ -136,9 +142,11 @@ public record Recipe(Codec codec, String preset, int crf, int kbps, boolean loss
                 if (lossless) {
                     args.addAll(List.of("-qp", "0"));
                 } else {
-                    params += ":aq-mode=3:aq-strength=0.9:deblock=-1,-1:bframes=6";
+                    params += ":aq-mode=3:aq-strength=0.9:deblock=-1,-1";
+                    // A board barely moves: more reference frames cost time and save nothing.
+                    params += preset.equals(BOARD) ? ":bframes=3:ref=1:mixed-refs=0:weightp=0" : ":bframes=6";
                     // The exhaustive search would undo what a faster preset saves.
-                    if (!preset.endsWith("fast") && !preset.equals("faster")) params += ":ref=4:b-adapt=2";
+                    if (!preset.equals(BOARD) && !preset.endsWith("fast") && !preset.equals("faster")) params += ":ref=4:b-adapt=2";
                 }
                 if (constant) params += ":nal-hrd=cbr";
                 // At 4K a shorter lookahead saves about half a gigabyte of the phone's memory.
