@@ -43,7 +43,11 @@ android {
     bundle.language.enableSplit = false
 
     // Android runs executables only from the unpacked native library folder.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        // A download that is 5 MB smaller.
+        dex { useLegacyPackaging = true }
+    }
     // libffmpeg.so and libspawn.so, made by native/build-ffmpeg.sh.
     sourceSets.main.jniLibs.srcDirs = [rootProject.file('native/out')]
     // One download per processor, plus one that fits every phone.

@@ -24,7 +24,7 @@ H.264 وH.265 تشملهما براءات اختراع في بعض البلدا�
 | Guava وFailureAccess وError Prone Annotations | Apache-2.0 |
 | Kotlin standard library وJetBrains Annotations | Apache-2.0 |
 | Android core library desugaring | Apache-2.0 |
-| خط IBM Plex Sans Arabic | SIL OFL 1.1 |
+| خطا Tajawal وCinzel | SIL OFL 1.1 |
 
 أدوات البناء والاختبار (Gradle وAndroid Gradle Plugin وNDK وJUnit) لا تدخل في APK.
 

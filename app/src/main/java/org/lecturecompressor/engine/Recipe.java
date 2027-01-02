@@ -13,7 +13,7 @@ import java.util.List;
  * @param constant hold {@code kbps} at every moment instead of on average
  * @param capKbps with constant quality: the average the whole video may not exceed, or 0
  * @param finestCrf with a cap: the quality that parts of the video may return to when there is room
- * @param threads fixed encoder threads, so that every phone writes the same bits; 0 uses them all
+ * @param threads fixed encoder threads, so that the number of cores does not matter; 0 uses them all
  */
 public record Recipe(Codec codec, String preset, int crf, int kbps, boolean lossless,
                      boolean tenBit, int width, int height, double fps, int keySeconds,
